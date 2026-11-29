@@ -1,0 +1,1 @@
+function n(c,o,t="account"){const a=o.trim().toLocaleLowerCase();return a?(t==="account"?[c.username,c.display_name]:(c.assignments||[]).flatMap(e=>[e.public_client_name,e.inbound_tag,e.client_id,e.client_email,e.remark])).some(e=>e==null?void 0:e.toLocaleLowerCase().includes(a)):!0}export{n as c};
