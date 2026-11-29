@@ -1,10 +1,5 @@
 import type { CustomerAdminView, CustomerAssignment, CustomerAssignmentDraft } from '../types'
 
-export function customerMatchesSearch(customer: CustomerAdminView, query: string) {
-  const keyword = query.trim().toLocaleLowerCase()
-  return !keyword || [customer.username, customer.display_name || ''].some(value => value.toLocaleLowerCase().includes(keyword))
-}
-
 export function existingCustomerAuthorization(customer: CustomerAdminView, draft: CustomerAssignmentDraft) {
   return (customer.assignments || []).find(assignment => {
     if (assignment.agent_id !== draft.agent_id || assignment.inbound_id !== draft.inbound_id) return false

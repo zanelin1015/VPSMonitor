@@ -13,7 +13,6 @@ type Options = Pick<
   | 'accountModalOpen'
   | 'accountSaving'
   | 'adminUser'
-  | 'systemInfo'
   | 'setAccountForm'
   | 'setAccountModalOpen'
   | 'saveAccount'
@@ -124,7 +123,6 @@ export function buildConsoleModalProps({
   overview,
   routingActionForm,
   selectedAgentId,
-  systemInfo,
   telegramBotForm,
   telegramBotModalOpen,
   telegramBotSaving,
@@ -200,7 +198,6 @@ export function buildConsoleModalProps({
     overview: overview,
     routingActionForm: routingActionForm,
     selectedAgentId: selectedAgentId,
-    systemInfo: systemInfo,
     telegramBotForm: telegramBotForm,
     telegramBotModalOpen: telegramBotModalOpen,
     telegramBotSaving: telegramBotSaving,
@@ -248,8 +245,8 @@ export function buildConsoleModalProps({
     onTelegramBotFormChange: setTelegramBotForm,
     onTelegramBotEditIDChange: setEditingTelegramBotId,
     onTestTelegramBot: (id) => void testTelegramBot(id),
-    onUpdateAllClients: () => void updateAllClientsOnline(),
-    onForceUpdateAllClients: () => void updateAllClientsOnline(true),
+    onUpdateAllClients: () => updateAllClientsOnline(),
+    onForceUpdateAllClients: () => updateAllClientsOnline(true),
     onUpdateAddClientActionForm: setAddClientActionForm,
     onUpdateOutboundActionForm: setOutboundActionForm,
     onUpdateRoutingActionForm: setRoutingActionForm,

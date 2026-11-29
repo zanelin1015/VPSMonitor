@@ -5,9 +5,9 @@ import type {
   CustomerAssignment,
   CustomerAssignmentDraft,
   DashboardAgentView,
-  SystemInfo,
   TelegramBot,
   UpdateLatestInfo,
+  UpdateResponse,
   XUIClientView,
   XUINodeView,
   XUIOverview,
@@ -68,7 +68,6 @@ export interface ConsoleModalsProps {
   overview: XUIOverview | null
   routingActionForm: XUIRoutingActionForm
   selectedAgentId: string
-  systemInfo: SystemInfo | null
   telegramBotForm: TelegramBotForm
   telegramBotModalOpen: boolean
   telegramBotSaving: boolean
@@ -107,8 +106,8 @@ export interface ConsoleModalsProps {
   onTelegramBotFormChange: Dispatch<SetStateAction<TelegramBotForm>>
   onTelegramBotEditIDChange: Dispatch<SetStateAction<number | null>>
   onTestTelegramBot: (id: number) => void
-  onUpdateAllClients: () => void
-  onForceUpdateAllClients: () => void
+  onUpdateAllClients: () => Promise<UpdateResponse | null>
+  onForceUpdateAllClients: () => Promise<UpdateResponse | null>
   onUpdateAddClientActionForm: Dispatch<SetStateAction<XUIAddClientActionForm>>
   onUpdateOutboundActionForm: Dispatch<SetStateAction<XUIOutboundActionForm>>
   onUpdateRoutingActionForm: Dispatch<SetStateAction<XUIRoutingActionForm>>
@@ -146,7 +145,6 @@ export function ConsoleModals(props: ConsoleModalsProps) {
     overview,
     routingActionForm,
     selectedAgentId,
-    systemInfo,
     telegramBotForm,
     telegramBotModalOpen,
     telegramBotSaving,
@@ -202,7 +200,6 @@ export function ConsoleModals(props: ConsoleModalsProps) {
         latestLoading={updateLatestLoading}
         latestInfo={updateLatestInfo}
         latestError={updateLatestError}
-        systemInfo={systemInfo}
         onClose={onCloseUpdateModal}
         onRefreshLatest={onRefreshLatestUpdate}
         onUpdateServer={onUpdateServer}

@@ -69,7 +69,15 @@ func (s *SQLiteStore) ListClientUpdateLogs(limit int) ([]model.ClientUpdateLog, 
 	if limit <= 0 || limit > 1000 {
 		limit = 200
 	}
-	rows, err := s.db.Query(`SELECT id,data_json,task_status,task_error,claimed_at,completed_at,confirmed_at FROM client_update_logs ORDER BY id DESC LIMIT ?`, limit)
+	return s.listClientUpdateLogs(`ORDER BY id DESC LIMIT ?`, limit)
+}
+
+func (s *SQLiteStore) ListClientUpdateBatchLogs(batchID string) ([]model.ClientUpdateLog, error) {
+	return s.listClientUpdateLogs(`WHERE json_extract(data_json, '$.batch_id') = ? ORDER BY id DESC`, batchID)
+}
+
+func (s *SQLiteStore) listClientUpdateLogs(filter string, args ...any) ([]model.ClientUpdateLog, error) {
+	rows, err := s.db.Query(`SELECT id,data_json,task_status,task_error,claimed_at,completed_at,confirmed_at FROM client_update_logs `+filter, args...)
 	if err != nil {
 		return nil, err
 	}

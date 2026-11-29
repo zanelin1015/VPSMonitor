@@ -9,6 +9,7 @@ import { PlusOutlined, ReloadOutlined, SyncOutlined } from '@ant-design/icons';
 import type { AdminUser, AreaManagerAdminView, AreaManagerAssignment, CustomerAdminView, CustomerAssignment, CustomerAssignmentDraft, CustomerAssignmentSourceView, DashboardAgentView, XUIClientView, XUINodeView, XUIOverview } from '../types';
 import { fetchJSON } from '../lib/appHelpers';
 import { agentAssignmentRoles } from '../lib/agentClassification';
+import { customerMatchesSearch, type CustomerSearchScope } from '../lib/customerSearch';
 import { listPagination } from '../lib/pagination';
 import { useCompactLayout } from '../hooks/useCompactLayout';
 
@@ -66,6 +67,7 @@ export function CustomerManagementModal(props: {
   const [editingAreaManagerID, setEditingAreaManagerID] = useState<number | null>(null)
   const [editingAssignmentID, setEditingAssignmentID] = useState<number | null>(null)
   const [customerSearch, setCustomerSearch] = useState('')
+  const [customerSearchScope, setCustomerSearchScope] = useState<CustomerSearchScope>('account')
   const [customerStatusFilter, setCustomerStatusFilter] = useState<'all' | 'enabled' | 'disabled'>('all')
   const [areaManagerForm, setAreaManagerForm] = useState<AreaManagerFormState>(emptyAreaManagerForm)
   const [assignmentForm, setAssignmentForm] = useState<AssignmentFormState>(emptyAssignmentForm)
@@ -190,29 +192,10 @@ export function CustomerManagementModal(props: {
       value: item.id,
       label: [item.name, item.protocol].filter(Boolean).join(' / '),
     })), [selectedCustomer])
-  const filteredCustomers = useMemo(() => {
-    const normalizedSearch = customerSearch.trim().toLocaleLowerCase()
-    return customers.filter((customer) => {
-      if (customerStatusFilter !== 'all' && (customer.enabled ? 'enabled' : 'disabled') !== customerStatusFilter) {
-        return false
-      }
-      if (!normalizedSearch) {
-        return true
-      }
-      const searchableText = [
-        customer.username,
-        customer.display_name,
-        ...((customer.assignments || []).flatMap((assignment) => [
-          assignment.public_client_name,
-          assignment.inbound_tag,
-          assignment.client_id,
-          assignment.client_email,
-          assignment.remark,
-        ])),
-      ].filter(Boolean).join(' ').toLocaleLowerCase()
-      return searchableText.includes(normalizedSearch)
-    })
-  }, [customerSearch, customerStatusFilter, customers])
+  const filteredCustomers = useMemo(() => customers.filter(customer => (
+    (customerStatusFilter === 'all' || customer.enabled === (customerStatusFilter === 'enabled'))
+    && customerMatchesSearch(customer, customerSearch, customerSearchScope)
+  )), [customers, customerSearch, customerSearchScope, customerStatusFilter])
 
   useEffect(() => {
     if (active) {
@@ -957,10 +940,20 @@ export function CustomerManagementModal(props: {
           allowClear
           value={customerSearch}
           className="customer-admin-search"
-          aria-label="搜索用户"
-          placeholder="搜索用户名 / 显示名 / 链路名称 / 客户端"
+          aria-label={customerSearchScope === 'account' ? '搜索用户' : '搜索授权链路'}
+          placeholder={customerSearchScope === 'account' ? '搜索用户名 / 显示名' : '搜索链路名称 / 客户端 / 备注'}
           onChange={(event) => setCustomerSearch(event.target.value)}
           onSearch={setCustomerSearch}
+        />
+        <Select<CustomerSearchScope>
+          aria-label="用户搜索范围"
+          value={customerSearchScope}
+          style={{ width: 110 }}
+          options={[
+            { value: 'account', label: '按账号' },
+            { value: 'assignment', label: '按链路' },
+          ]}
+          onChange={setCustomerSearchScope}
         />
         <Select
           aria-label="用户状态"

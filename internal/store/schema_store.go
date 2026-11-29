@@ -59,6 +59,7 @@ func (s *SQLiteStore) init() error {
 		 task_error TEXT NOT NULL DEFAULT '', claimed_at TEXT NOT NULL DEFAULT '',
 		 completed_at TEXT NOT NULL DEFAULT '', confirmed_at TEXT NOT NULL DEFAULT '');`,
 		`CREATE INDEX IF NOT EXISTS idx_client_update_logs_action ON client_update_logs(action_id);`,
+		`CREATE INDEX IF NOT EXISTS idx_client_update_logs_batch ON client_update_logs(json_extract(data_json, '$.batch_id'));`,
 		`CREATE TABLE IF NOT EXISTS customer_traffic_samples (
 			 id INTEGER PRIMARY KEY AUTOINCREMENT,
 			 agent_id TEXT NOT NULL,

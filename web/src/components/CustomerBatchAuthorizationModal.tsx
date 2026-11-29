@@ -4,7 +4,8 @@ import { Alert, App, Button, Input, Modal, Space, Table, Tag, Tooltip, Typograph
 import type { CustomerAdminView, CustomerAssignment, CustomerAssignmentDraft } from '../types'
 import { fetchJSON } from '../lib/appHelpers'
 import { listPagination } from '../lib/pagination'
-import { authorizeCustomersBatch, customerMatchesSearch, existingCustomerAuthorization } from '../lib/customerBatchAuthorization'
+import { authorizeCustomersBatch, existingCustomerAuthorization } from '../lib/customerBatchAuthorization'
+import { customerMatchesSearch } from '../lib/customerSearch'
 
 export function CustomerBatchAuthorizationModal(props: {
   draft: CustomerAssignmentDraft

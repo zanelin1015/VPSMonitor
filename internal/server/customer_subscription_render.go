@@ -20,12 +20,10 @@ func renderMihomoSubscription(proxies []mihomoProxy, selectableProxies []mihomoP
 	proxyNameLists := map[string]string{
 		mihomoProxyNameMarker:   proxyNames,
 		mihomoHKProxyNameMarker: renderMihomoProxyNames(filterMihomoProxies(selectableProxies, mihomoProxyRegionHK)),
-		mihomoJPProxyNameMarker: renderMihomoProxyNames(filterMihomoProxies(selectableProxies, mihomoProxyRegionJP)),
 		mihomoUSProxyNameMarker: renderMihomoProxyNames(filterMihomoProxies(selectableProxies, mihomoProxyRegionUS)),
 		mihomoSGProxyNameMarker: renderMihomoProxyNames(filterMihomoProxies(selectableProxies, mihomoProxyRegionSG)),
 		mihomoTWProxyNameMarker: renderMihomoProxyNames(filterMihomoProxies(selectableProxies, mihomoProxyRegionTW)),
-		mihomoKRProxyNameMarker: renderMihomoProxyNames(filterMihomoProxies(selectableProxies, mihomoProxyRegionKR)),
-		mihomoNetflixNameMarker: renderMihomoProxyNames(filterMihomoProxies(selectableProxies, mihomoProxyRegionNetflix)),
+		mihomoNetflixNameMarker: renderMihomoProxyNamesWithFallback(filterMihomoProxies(selectableProxies, mihomoProxyRegionNetflix), "🚀 节点选择"),
 	}
 
 	var frontGroupYAML strings.Builder
@@ -53,8 +51,12 @@ const (
 )
 
 func renderMihomoProxyNames(proxies []mihomoProxy) string {
+	return renderMihomoProxyNamesWithFallback(proxies, "DIRECT")
+}
+
+func renderMihomoProxyNamesWithFallback(proxies []mihomoProxy, fallback string) string {
 	if len(proxies) == 0 {
-		return "      - DIRECT"
+		return "      - " + yamlString(fallback)
 	}
 	var names strings.Builder
 	for index, proxy := range proxies {
@@ -75,6 +77,10 @@ func filterMihomoProxies(proxies []mihomoProxy, region mihomoProxyRegion) []miho
 		}
 	}
 	return filtered
+}
+
+func mihomoProxyIsRemovedRegion(name string) bool {
+	return mihomoProxyMatchesRegion(name, mihomoProxyRegionJP) || mihomoProxyMatchesRegion(name, mihomoProxyRegionKR)
 }
 
 func mihomoProxyMatchesRegion(name string, region mihomoProxyRegion) bool {

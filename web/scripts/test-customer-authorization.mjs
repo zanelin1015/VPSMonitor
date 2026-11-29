@@ -7,13 +7,20 @@ async function load(file, replace = value => value) {
   const compiled = replace(ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText)
   return import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 }
-const { customerMatchesSearch, existingCustomerAuthorization, customerAuthorizationPayload, authorizeCustomersBatch } = await load('customerBatchAuthorization')
+const { customerMatchesSearch } = await load('customerSearch')
+const { existingCustomerAuthorization, customerAuthorizationPayload, authorizeCustomersBatch } = await load('customerBatchAuthorization')
 const draft = { agent_id: 'agent-a', inbound_id: 1, client_id: 'client-a', client_email: 'email-a', public_client_name: 'A - email-a' }
 const assignment = { ...draft, id: 9, customer_id: 1, enabled: false }
 const user = (id, assignments = []) => ({ id, username: `user-${id}`, display_name: `显示名称 ${id}`, enabled: true, assignments })
 assert.equal(customerMatchesSearch(user(1), ' USER-1 '), true)
 assert.equal(customerMatchesSearch(user(1), '显示名称'), true)
 assert.equal(customerMatchesSearch(user(1), 'missing'), false)
+const ttAccount = { ...user(1), username: 'TT' }
+const attRouteAccount = user(2, [{ ...assignment, public_client_name: 'IEPL-广州入口-US-ATT' }])
+const searchAccounts = [ttAccount, attRouteAccount]
+assert.deepEqual(searchAccounts.filter(customer => customerMatchesSearch(customer, ' tt ')), [ttAccount], 'account search ignores matching linked nodes')
+assert.deepEqual(searchAccounts.filter(customer => customerMatchesSearch(customer, ' tt ', 'assignment')), [attRouteAccount], 'linked nodes can be found by switching scope')
+assert.equal(customerMatchesSearch(ttAccount, ' ', 'assignment'), true, 'clearing the query shows all accounts')
 assert.equal(existingCustomerAuthorization(user(1, [assignment]), draft), assignment, 'disabled grants are not overwritten')
 assert.equal(existingCustomerAuthorization(user(1, [{ ...assignment, client_id: '' }]), draft)?.id, 9, 'legacy email grants match')
 for (const changed of [{ agent_id: 'other' }, { inbound_id: 2 }, { client_id: 'other' }]) {

@@ -52,8 +52,14 @@ func clientUpdateEligibility(agent model.AgentRecord, snapshot model.AgentSnapsh
 	return status, code
 }
 
-func (a *App) clientUpdateLogs() ([]model.ClientUpdateLog, error) {
-	logs, err := a.store.ListClientUpdateLogs(200)
+func (a *App) clientUpdateLogs(batchID string) ([]model.ClientUpdateLog, error) {
+	loadLogs := func() ([]model.ClientUpdateLog, error) {
+		if batchID != "" {
+			return a.store.ListClientUpdateBatchLogs(batchID)
+		}
+		return a.store.ListClientUpdateLogs(200)
+	}
+	logs, err := loadLogs()
 	if err != nil {
 		return nil, err
 	}
@@ -66,7 +72,7 @@ func (a *App) clientUpdateLogs() ([]model.ClientUpdateLog, error) {
 			seen[log.AgentID] = true
 		}
 	}
-	logs, err = a.store.ListClientUpdateLogs(200)
+	logs, err = loadLogs()
 	if err != nil {
 		return nil, err
 	}

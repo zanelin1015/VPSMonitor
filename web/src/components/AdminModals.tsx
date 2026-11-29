@@ -15,7 +15,7 @@ import {
   UploadOutlined,
 } from '@ant-design/icons'
 
-import type { AdminUser, AgentListItem, ScheduledTaskSettings, SystemInfo, TelegramBot, UpdateLatestInfo, XUIClientView, XUINodeView, XUIOverview } from '../types'
+import type { AdminUser, AgentListItem, ScheduledTaskSettings, SystemInfo, TelegramBot, UpdateLatestInfo, UpdateResponse, XUIClientView, XUINodeView, XUIOverview } from '../types'
 import type {
   ClientInstallCommandForm,
   ClientInstallCommandKind,
@@ -31,7 +31,7 @@ import { AdminHelpHint } from './AdminHelpHint'
 import { nodeImportURL, type NodeImportTarget } from '../lib/nodeImport'
 import { NodeImportTargetSelector } from './NodeImportTargetSelector'
 import { TelegramBotPanel } from './TelegramBotPanel'
-import { ClientUpdateLogPanel } from './ClientUpdateLogPanel'
+import { ClientUpdateEligibility, ClientUpdateLogPanel } from './ClientUpdateLogPanel'
 import { renderAddClientActionForm, renderOutboundActionForm, renderRoutingActionForm } from './XUIActionForms'
 
 const { Text } = Typography
@@ -882,91 +882,95 @@ export function ImportURLModal(props: {
 }
 
 
-export function SystemUpdateModal(props: {
+interface SystemUpdateModalProps {
   open: boolean
   loading: boolean
   latestLoading: boolean
   latestInfo?: UpdateLatestInfo | null
   latestError?: string
-  systemInfo?: SystemInfo | null
   onClose: () => void
   onRefreshLatest: () => void
   onUpdateServer: () => void
-  onUpdateClients: () => void
-  onForceUpdateClients: () => void
-}) {
-  const { open, loading, latestLoading, latestInfo, latestError, systemInfo, onClose, onRefreshLatest, onUpdateServer, onUpdateClients, onForceUpdateClients } = props
+  onUpdateClients: () => Promise<UpdateResponse | null>
+  onForceUpdateClients: () => Promise<UpdateResponse | null>
+}
+
+export function SystemUpdateModal({ open, onClose, ...content }: SystemUpdateModalProps) {
+  return (
+    <Modal className="admin-mobile-modal admin-update-modal" title="在线升级" open={open} onCancel={onClose} footer={null} width={1120}>
+      {open && <SystemUpdateContent {...content} />}
+    </Modal>
+  )
+}
+
+function SystemUpdateContent({ loading, latestLoading, latestInfo, latestError, onRefreshLatest, onUpdateServer, onUpdateClients, onForceUpdateClients }: Omit<SystemUpdateModalProps, 'open' | 'onClose'>) {
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [clientBatch, setClientBatch] = useState<UpdateResponse | null>(null)
   const serverUpdateAvailable = Boolean(latestInfo?.server_update_available)
   const clientUpdateCount = Number(latestInfo?.client_update_available_count || 0)
   const latestServerVersion = latestInfo?.latest_server_version || latestInfo?.latest_version || '-'
   const latestClientVersion = latestInfo?.latest_client_version || latestInfo?.latest_version || '-'
 
+  async function runClientUpdate(update: SystemUpdateModalProps['onUpdateClients']) {
+    setClientBatch(null)
+    const result = await update()
+    if (result?.batch_id) setClientBatch(result)
+  }
+
   return (
-    <Modal className="admin-mobile-modal admin-update-modal" title="在线升级" open={open} onCancel={onClose} footer={null} width={1120}>
+    <>
       <Spin spinning={latestLoading}>
         <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-        <Alert
-          type="info"
-          showIcon
-          message="配置会保留"
-          description="在线升级会复用现有 install.sh / install.ps1。server 会保留 server.json、数据库和 data；client 会保留 client.json。升级完成后服务会自动重启。"
-        />
-        {latestError ? <Alert type="error" showIcon message="获取最新版本失败" description={latestError} /> : null}
-        {latestInfo ? (
-          <Alert
-            type={serverUpdateAvailable || clientUpdateCount > 0 ? 'success' : 'info'}
-            showIcon
-            message={`最新版本：Server v${latestServerVersion} · Client v${latestClientVersion}`}
-            description={`当前 Server：v${latestInfo.current_server_version || systemInfo?.version || '-'}${systemInfo?.git_commit ? ` · 构建提交：${systemInfo.git_commit}` : ''}`}
-          />
-        ) : null}
-        {latestInfo ? (
-          <div className="update-status-grid">
-            <div className="update-status-card">
-              <Text type="secondary">Server</Text>
-              <Tag color={serverUpdateAvailable ? 'blue' : 'default'}>{serverUpdateAvailable ? `可升级到 v${latestServerVersion}` : '已是最新'}</Tag>
+          {latestError && <Alert type="error" showIcon message="获取最新版本失败" description={latestError} />}
+          {latestInfo && (
+            <div className="update-status-grid">
+              <div className="update-status-card">
+                <Text type="secondary">Server</Text>
+                <Tag color={serverUpdateAvailable ? 'blue' : 'default'}>{serverUpdateAvailable ? `可升级到 v${latestServerVersion}` : '已是最新'}</Tag>
+              </div>
+              <div className="update-status-card">
+                <Text type="secondary">Client 可升级</Text>
+                <Tag color={clientUpdateCount ? 'blue' : 'default'}>{clientUpdateCount ? `${clientUpdateCount} 台到 v${latestClientVersion}` : '0 台'}</Tag>
+              </div>
+              <div className="update-status-card">
+                <Text type="secondary">已识别系统</Text>
+                <Tag color="blue">{latestInfo.supported_client_count} 台</Tag>
+              </div>
+              <div className="update-status-card">
+                <Text type="secondary">未知/不支持</Text>
+                <Tag color={latestInfo.unknown_client_count || latestInfo.unsupported_client_count ? 'orange' : 'default'}>
+                  {latestInfo.unknown_client_count + latestInfo.unsupported_client_count} 台
+                </Tag>
+              </div>
             </div>
-            <div className="update-status-card">
-              <Text type="secondary">Client 可升级</Text>
-              <Tag color={clientUpdateCount ? 'blue' : 'default'}>{clientUpdateCount ? `${clientUpdateCount} 台到 v${latestClientVersion}` : '0 台'}</Tag>
-            </div>
-            <div className="update-status-card">
-              <Text type="secondary">已识别系统</Text>
-              <Tag color="blue">{latestInfo.supported_client_count} 台</Tag>
-            </div>
-            <div className="update-status-card">
-              <Text type="secondary">未知/不支持</Text>
-              <Tag color={latestInfo.unknown_client_count || latestInfo.unsupported_client_count ? 'orange' : 'default'}>
-                {latestInfo.unknown_client_count + latestInfo.unsupported_client_count} 台
-              </Tag>
-            </div>
-          </div>
-        ) : null}
-        <Alert
-          type="warning"
-          showIcon
-          message="先上传 GitHub Release"
-          description="请先把最新的 server/client 包上传到 GitHub Release，否则在线升级会下载到旧包。"
-        />
-        <Space wrap>
-          <Button onClick={onRefreshLatest} loading={latestLoading}>检查最新版本</Button>
-          <Button type="primary" disabled={!serverUpdateAvailable} loading={loading} onClick={onUpdateServer}>升级当前 Server</Button>
-          <Button disabled={clientUpdateCount <= 0} loading={loading} onClick={onUpdateClients}>下发升级到可升级 Client</Button>
-          <Popconfirm
-            title="确认强制升级 Client？"
-            description="会重新下发到已识别且支持安全升级的 Client；高于目标版本、缺少校验能力或已有任务的 Client 仍会跳过。"
-            okText="确认强制升级"
-            cancelText="取消"
-            onConfirm={onForceUpdateClients}
-          >
-            <Button disabled={!latestInfo?.supported_client_count} loading={loading}>强制升级 Client</Button>
-          </Popconfirm>
-        </Space>
-        <AdminHelpHint title="Client 升级前会确认系统和架构，避免向不匹配的系统下发安装包。" />
-        <Divider />
-        <ClientUpdateLogPanel open={open} dispatching={loading} candidates={latestInfo?.agent_status} targetVersion={latestClientVersion} />
+          )}
+          <Space wrap>
+            <Button onClick={onRefreshLatest} loading={latestLoading}>检查最新版本</Button>
+            <Button type="primary" disabled={!serverUpdateAvailable} loading={loading} onClick={onUpdateServer}>升级当前 Server</Button>
+            <Button disabled={clientUpdateCount <= 0} loading={loading} onClick={() => void runClientUpdate(onUpdateClients)}>下发升级到可升级 Client</Button>
+            <Popconfirm
+              title="确认强制升级 Client？"
+              description="会重新下发到已识别且支持安全升级的 Client；高于目标版本、缺少校验能力或已有任务的 Client 仍会跳过。"
+              okText="确认强制升级"
+              cancelText="取消"
+              onConfirm={() => runClientUpdate(onForceUpdateClients)}
+            >
+              <Button disabled={!latestInfo?.supported_client_count} loading={loading}>强制升级 Client</Button>
+            </Popconfirm>
+            <Button onClick={() => setHistoryOpen(true)}>升级历史</Button>
+          </Space>
+          <ClientUpdateEligibility candidates={latestInfo?.agent_status || []} targetVersion={latestClientVersion} />
+          {clientBatch?.batch_id && (
+            <section>
+              <Typography.Title level={5}>本次 Client 升级日志</Typography.Title>
+              <ClientUpdateLogPanel key={clientBatch.batch_id} batchId={clientBatch.batch_id} initialLogs={clientBatch.logs} />
+            </section>
+          )}
         </Space>
       </Spin>
-    </Modal>
+      <Modal className="admin-mobile-modal" title="Client 升级历史" open={historyOpen} onCancel={() => setHistoryOpen(false)} footer={null} width={1120}>
+        {historyOpen && <ClientUpdateLogPanel />}
+      </Modal>
+    </>
   )
 }

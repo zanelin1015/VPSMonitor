@@ -90,9 +90,16 @@ func TestBuildMihomoSubscriptionConvertsCustomerLinks(t *testing.T) {
 	assertContains(t, content, `fallback:`)
 	assertContains(t, content, `name: 🚀 节点选择`)
 	assertContains(t, content, `name: 🚀 手动切换`)
+	assertContains(t, content, `name: Netflix`)
+	assertContains(t, content, `name: Ⓜ️ 微软服务`)
+	if strings.Contains(content, `name: 🎥 奈飞视频`) || strings.Contains(content, `name: 🎥 奈飞节点`) ||
+		strings.Contains(content, `name: Ⓜ️ 微软Bing`) || strings.Contains(content, `name: Ⓜ️ 微软云盘`) ||
+		strings.Contains(content, `name: 🇯🇵 日本节点`) || strings.Contains(content, `name: 🇰🇷 韩国节点`) {
+		t.Fatalf("subscription contains a removed or duplicate group:\n%s", content)
+	}
 	assertContains(t, content, `name: 🐟 漏网之鱼`)
 	assertContains(t, content, `name: 💬 Ai平台`)
-	assertContains(t, content, `name: Ⓜ️ 微软Bing`)
+	assertContains(t, content, `name: Ⓜ️ 微软服务`)
 	assertContains(t, content, `name: 🛑 广告拦截`)
 	assertContains(t, content, `name: 🇭🇰 香港节点`)
 	assertContains(t, content, `name: "CN-HK-VLESS"`)
@@ -111,7 +118,7 @@ func TestBuildMihomoSubscriptionConvertsCustomerLinks(t *testing.T) {
 	assertContains(t, content, `- "HK SS"`)
 	assertContains(t, content, `- "GZ HTTP"`)
 	assertContains(t, content, `- DOMAIN-SUFFIX,acl4.ssr,🎯 全球直连`)
-	assertContains(t, content, `- DOMAIN-SUFFIX,bing.com,Ⓜ️ 微软Bing`)
+	assertContains(t, content, `- DOMAIN-SUFFIX,bing.com,Ⓜ️ 微软服务`)
 	assertContains(t, content, `- GEOIP,CN,🎯 全球直连`)
 	assertContains(t, content, `- MATCH,🐟 漏网之鱼`)
 	if got := strings.Count(content, `      - "CN-HK-VLESS"`); got != 2 {
@@ -135,6 +142,19 @@ func TestBuildMihomoSubscriptionUsesManualProxyAsDefault(t *testing.T) {
 
 	assertContains(t, content, "name: 🚀 节点选择\n    type: select\n    proxies:\n      - 🚀 手动切换")
 	assertContains(t, content, `name: "unclassified-node"`)
+}
+
+func TestBuildMihomoSubscriptionRemovesJapanAndKoreaNodes(t *testing.T) {
+	links := []model.CustomerLinkView{
+		{AssignmentID: 1, EntryClientName: "JP-Tokyo", ImportURL: "ss://YWVzLTI1Ni1nY206cGFzcw@jp.example.com:8388#JP-Tokyo", Resolved: true},
+		{AssignmentID: 2, EntryClientName: "KR-Seoul", ImportURL: "ss://YWVzLTI1Ni1nY206cGFzcw@kr.example.com:8388#KR-Seoul", Resolved: true},
+		{AssignmentID: 3, EntryClientName: "HK-Node", ImportURL: "ss://YWVzLTI1Ni1nY206cGFzcw@hk.example.com:8388#HK-Node", Resolved: true},
+	}
+	content := buildMihomoSubscription(model.CustomerUser{}, links)
+	if strings.Contains(content, "JP-Tokyo") || strings.Contains(content, "KR-Seoul") {
+		t.Fatalf("removed region nodes should not be emitted:\n%s", content)
+	}
+	assertContains(t, content, `name: "HK-Node"`)
 }
 
 func TestBuildMihomoSubscriptionUsesAssignmentFrontProxyGroup(t *testing.T) {
@@ -173,11 +193,12 @@ func TestBuildMihomoSubscriptionUsesAssignmentFrontProxyGroup(t *testing.T) {
 	assertContains(t, content, `dialer-proxy: "CS1 前置代理"`)
 	assertContains(t, content, `name: "HK IEPL"`)
 	assertContains(t, content, `server: "hk-iepl.example.com"`)
-	assertContains(t, content, `name: "JP IEPL"`)
 	assertContains(t, content, `name: "CS1 前置代理"`)
 	assertContains(t, content, `type: select`)
 	assertContains(t, content, `      - "HK IEPL"`)
-	assertContains(t, content, `      - "JP IEPL"`)
+	if strings.Contains(content, `name: "JP IEPL"`) || strings.Contains(content, `      - "JP IEPL"`) {
+		t.Fatalf("removed-region front proxy should not be included:\n%s", content)
+	}
 	if strings.Contains(content, `name: "CS2 前置代理"`) {
 		t.Fatalf("link without front proxies should not get a front proxy group:\n%s", content)
 	}
@@ -187,10 +208,11 @@ func TestBuildMihomoSubscriptionWithoutLinksRemainsUsable(t *testing.T) {
 	content := buildMihomoSubscription(model.CustomerUser{Username: "empty"}, nil)
 	assertContains(t, content, "proxies:\n  []")
 	assertContains(t, content, "name: 🚀 手动切换\n    type: select")
+	assertContains(t, content, "name: Netflix\n    type: select\n    proxies:\n      - \"🚀 节点选择\"")
 	if strings.Contains(content, mihomoProxyMarker) || strings.Contains(content, mihomoProxyNameMarker) ||
-		strings.Contains(content, mihomoHKProxyNameMarker) || strings.Contains(content, mihomoJPProxyNameMarker) ||
+		strings.Contains(content, mihomoHKProxyNameMarker) ||
 		strings.Contains(content, mihomoUSProxyNameMarker) || strings.Contains(content, mihomoSGProxyNameMarker) ||
-		strings.Contains(content, mihomoTWProxyNameMarker) || strings.Contains(content, mihomoKRProxyNameMarker) ||
+		strings.Contains(content, mihomoTWProxyNameMarker) ||
 		strings.Contains(content, mihomoNetflixNameMarker) {
 		t.Fatal("subscription template markers must be fully rendered")
 	}
@@ -207,6 +229,7 @@ func TestMihomoProxyRegionMatching(t *testing.T) {
 		{name: "JP-Tokyo", region: mihomoProxyRegionJP, want: true},
 		{name: "普通节点", region: mihomoProxyRegionHK, want: false},
 		{name: "Netflix-US", region: mihomoProxyRegionNetflix, want: true},
+		{name: "JP-Tokyo", region: mihomoProxyRegionJP, want: true},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {

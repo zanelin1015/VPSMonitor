@@ -17,11 +17,9 @@ const (
 	mihomoProxyNameMarker       = "{{VPSMONITOR_PROXY_NAMES}}"
 	mihomoFrontProxyGroupMarker = "{{VPSMONITOR_FRONT_PROXY_GROUPS}}"
 	mihomoHKProxyNameMarker     = "{{VPSMONITOR_HK_PROXY_NAMES}}"
-	mihomoJPProxyNameMarker     = "{{VPSMONITOR_JP_PROXY_NAMES}}"
 	mihomoUSProxyNameMarker     = "{{VPSMONITOR_US_PROXY_NAMES}}"
 	mihomoSGProxyNameMarker     = "{{VPSMONITOR_SG_PROXY_NAMES}}"
 	mihomoTWProxyNameMarker     = "{{VPSMONITOR_TW_PROXY_NAMES}}"
-	mihomoKRProxyNameMarker     = "{{VPSMONITOR_KR_PROXY_NAMES}}"
 	mihomoNetflixNameMarker     = "{{VPSMONITOR_NETFLIX_PROXY_NAMES}}"
 )
 
@@ -149,6 +147,9 @@ func buildMihomoSubscription(user model.CustomerUser, links []model.CustomerLink
 		if !ok {
 			continue
 		}
+		if mihomoProxyIsRemovedRegion(proxy.Name) {
+			continue
+		}
 		configureMihomoRealityHandshake(&proxy, link.XrayVersion)
 		frontNames := make([]string, 0, len(link.FrontProxies))
 		for _, frontProxy := range link.FrontProxies {
@@ -160,6 +161,9 @@ func buildMihomoSubscription(user model.CustomerUser, links []model.CustomerLink
 				frontName = uniqueSubscriptionName(firstNonEmptyString(frontProxy.Name, "前置代理"), names)
 				parsed, ok := parseMihomoProxy(frontProxy.ShareURL, frontName)
 				if !ok {
+					continue
+				}
+				if mihomoProxyIsRemovedRegion(parsed.Name) {
 					continue
 				}
 				proxies = append(proxies, parsed)

@@ -37,7 +37,7 @@ func (a *App) handleAdminUpdates(w http.ResponseWriter, r *http.Request, parts [
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
 		}
-		logs, err := a.clientUpdateLogs()
+		logs, err := a.clientUpdateLogs(strings.TrimSpace(r.URL.Query().Get("batch_id")))
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return

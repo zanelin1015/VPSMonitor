@@ -105,7 +105,7 @@ func TestClientUpdateBatchPersistsSkippedClientsAndMatchesPreview(t *testing.T) 
 	if err != nil || response.Count != 1 || response.Skipped != 2 || len(response.Logs) != 3 || response.BatchID == "" {
 		t.Fatalf("batch: %#v %v", response, err)
 	}
-	logs, err := a.clientUpdateLogs()
+	logs, err := a.clientUpdateLogs("")
 	if err != nil || len(logs) != 3 {
 		t.Fatalf("logs: %#v %v", logs, err)
 	}
@@ -125,6 +125,10 @@ func TestClientUpdateBatchPersistsSkippedClientsAndMatchesPreview(t *testing.T) 
 	all, _ := s.ListClientUpdateLogs(200)
 	if len(all) != 5 {
 		t.Fatal("lost batch history")
+	}
+	batchLogs, err := a.clientUpdateLogs(forced.BatchID)
+	if err != nil || len(batchLogs) != 1 || batchLogs[0].ID != forced.Logs[0].ID {
+		t.Fatalf("logs for force batch %s: %#v, %v", forced.BatchID, batchLogs, err)
 	}
 }
 
@@ -153,7 +157,7 @@ func TestClientUpdateLogRequiresNewVersionReportBeforeSuccess(t *testing.T) {
 		if err := s.SaveSnapshot(model.AgentSnapshot{AgentID: "agent", Version: report.version, ReportedAt: report.reported}); err != nil {
 			t.Fatal(err)
 		}
-		logs, err := a.clientUpdateLogs()
+		logs, err := a.clientUpdateLogs("")
 		if err != nil || len(logs) != 1 || (logs[0].ConfirmedAt != "") != report.confirmed {
 			t.Fatalf("version confirmation: %#v %v", logs, err)
 		}
