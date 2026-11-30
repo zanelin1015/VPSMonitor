@@ -45,12 +45,70 @@ func (a *App) handleAgentNetworkTest(w http.ResponseWriter, r *http.Request, age
 		writeError(w, http.StatusInternalServerError, "读取测试结果失败")
 		return
 	}
-	if run != nil && run.Outcome == "" {
-		for i := range run.Results {
-			classifyNetworkTestPath(&run.Results[i])
-		}
+	if run != nil {
+		prepareSavedRoutePaths(run)
 	}
 	writeJSON(w, http.StatusOK, networkTestView{agentNetworkTestTarget(agent, snapshot.Summary), run})
+}
+
+func prepareSavedRoutePaths(run *model.AgentNetworkTest) {
+	for i := range run.Results {
+		path := &run.Results[i]
+		if run.Outcome == "" && len(path.Hops) > 0 {
+			classifyNetworkTestPath(path)
+		}
+		path.Lines = recognizedRouteLines(*path)
+		switch {
+		case path.Stats != nil && path.Stats.Loss >= 100, strings.HasPrefix(path.Error, "目标未响应"):
+			path.Status = "unreachable"
+		case path.Error != "":
+			path.Status = "failed"
+		default:
+			path.Status = "completed"
+		}
+	}
+}
+
+func recognizedRouteLines(path model.AgentNetworkTestPath) []string {
+	if path.RouteType != "standard" && path.RouteType != "optimized" {
+		return nil
+	}
+	var lines []string
+	for _, line := range path.Lines {
+		if line != "" && line != "联通国际 10099" && !slices.Contains(lines, line) {
+			lines = append(lines, line)
+		}
+	}
+	return lines
+}
+
+func (a *App) populateDashboardRouteChecks(user model.AdminUser, view *model.GlobalDashboardView) {
+	if !isRootAdmin(user) || len(view.Agents) == 0 {
+		return
+	}
+	runs, err := a.store.ListCompletedAgentRouteChecks()
+	if err != nil {
+		log.Printf("load Client route checks for dashboard: %v", err)
+		return
+	}
+	for i := range view.Agents {
+		agent := &view.Agents[i]
+		run, ok := runs[agent.AgentID]
+		if !ok {
+			continue
+		}
+		prepareSavedRoutePaths(&run)
+		for _, path := range run.Results {
+			if (path.Direction == "forward" || path.Direction == "return") &&
+				slices.ContainsFunc(networktest.Carriers, func(carrier networktest.Carrier) bool {
+					return carrier.Name == path.Carrier
+				}) {
+				agent.RoutePaths = append(agent.RoutePaths, model.AgentRoutePathSummary{
+					Carrier: path.Carrier, Direction: path.Direction, Lines: path.Lines, Status: path.Status,
+				})
+			}
+		}
+	}
 }
 
 func agentNetworkTestTarget(agent model.AgentRecord, summary model.VPSSummary) string {
@@ -97,7 +155,7 @@ func normalizeNetworkTestHost(value string) string { return networktest.Normaliz
 func networkTestPublicIP(ip netip.Addr) bool { return networktest.PublicIP(ip) }
 
 func (a *App) maybeStartAgentRouteCheck(cfg model.ManagedAgentConfig, snapshot model.AgentSnapshot) {
-	if cfg.SkipsPublicNetworkChecks() || cfg.HasRecordedNetworkLines() {
+	if !cfg.NeedsRouteCheck() {
 		return
 	}
 	select {
@@ -118,7 +176,7 @@ func (a *App) checkAgentRoute(snapshot model.AgentSnapshot) error {
 	if err != nil || !found {
 		return err
 	}
-	if agent.Config.SkipsPublicNetworkChecks() || agent.Config.HasRecordedNetworkLines() {
+	if !agent.Config.NeedsRouteCheck() {
 		return nil
 	}
 	run, err := a.store.GetAgentNetworkTest(agent.AgentID, "route")
@@ -156,12 +214,15 @@ func (a *App) checkAgentRoute(snapshot model.AgentSnapshot) error {
 		}
 	}
 	lines := summarizeAgentRouteCheck(run)
-	finished, err := a.store.FinishAgentRouteCheck(agent.AgentID, *run, lines)
-	if err != nil || !finished {
+	reportResult, err := a.store.FinishAgentRouteCheck(agent.AgentID, *run, lines)
+	if err != nil {
 		return err
 	}
+	a.clearDashboardCache()
+	if !reportResult {
+		return nil
+	}
 	if len(lines) > 0 {
-		a.clearDashboardCache()
 		a.clearCustomerOverviewCache()
 	}
 	if len(run.Issues) > 0 {
@@ -206,19 +267,17 @@ func summarizeAgentRouteCheck(run *model.AgentNetworkTest) []string {
 	}
 	carrierNames := map[string]string{"telecom": "电信", "unicom": "联通", "mobile": "移动"}
 	for _, path := range run.Results {
-		recognized := (path.RouteType == "standard" || path.RouteType == "optimized") && len(path.Lines) > 0
-		if recognized {
-			for _, line := range path.Lines {
-				if line != "联通国际 10099" && !slices.Contains(lines, line) {
-					lines = append(lines, line)
-				}
+		recognized := recognizedRouteLines(path)
+		for _, line := range recognized {
+			if !slices.Contains(lines, line) {
+				lines = append(lines, line)
 			}
 		}
 		issue := path.Error
 		if issue == "" && path.Stats != nil && path.Stats.Loss == 100 {
 			issue = "目标未响应"
 		}
-		if issue == "" && !recognized {
+		if issue == "" && len(recognized) == 0 {
 			issue = "未识别线路类型"
 		}
 		if issue != "" {

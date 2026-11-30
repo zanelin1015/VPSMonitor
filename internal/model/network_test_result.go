@@ -22,7 +22,15 @@ type AgentNetworkTestPath struct {
 	Hops      []AgentNetworkTestHop `json:"hops,omitempty"`
 	RouteType string                `json:"route_type,omitempty"`
 	Lines     []string              `json:"lines,omitempty"`
+	Status    string                `json:"status,omitempty"`
 	Error     string                `json:"error,omitempty"`
+}
+
+type AgentRoutePathSummary struct {
+	Carrier   string   `json:"carrier"`
+	Direction string   `json:"direction"`
+	Lines     []string `json:"lines,omitempty"`
+	Status    string   `json:"status"`
 }
 
 type AgentNetworkStats struct {

@@ -165,6 +165,18 @@ func TestAgentHeartbeatChecksRouteOnceAndStoresBothDirections(t *testing.T) {
 		}
 	}
 	request(http.MethodPost, "route", http.StatusMethodNotAllowed)
+	purposes := []string{model.AgentPurposeDomesticEntry}
+	if err := db.UpdateAgentClassifications([]string{agentID}, model.AgentClassificationPatch{Purposes: &purposes}, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	heartbeat()
+	if len(app.routeCheckSlots) != 0 || request(http.MethodGet, "route", http.StatusOK).Run != nil {
+		t.Fatal("domestic entry must not start a route check")
+	}
+	purposes = []string{model.AgentPurposeXrayLine}
+	if err := db.UpdateAgentClassifications([]string{agentID}, model.AgentClassificationPatch{Purposes: &purposes}, "admin"); err != nil {
+		t.Fatal(err)
+	}
 	heartbeat()
 	var started *model.AgentNetworkTest
 	wait(func() bool {
@@ -220,6 +232,16 @@ func TestAgentHeartbeatChecksRouteOnceAndStoresBothDirections(t *testing.T) {
 		t.Fatalf("recognized routes not saved on Client: %+v, %v", cfg.Entry.Classification, err)
 	}
 	wait(func() bool { return len(app.routeCheckSlots) == 0 })
+	view, err := app.dashboardViewForAdmin(admin)
+	if err != nil || len(view.Agents) != 1 {
+		t.Fatalf("load dashboard: %v, %+v", err, view.Agents)
+	}
+	paths := view.Agents[0].RoutePaths
+	if len(paths) != 6 || paths[0].Status != "failed" ||
+		paths[1].Direction != "forward" || paths[1].Carrier != "unicom" || !slices.Equal(paths[1].Lines, []string{"9929/10099"}) ||
+		paths[3].Direction != "return" || paths[3].Carrier != "telecom" || !slices.Equal(paths[3].Lines, []string{"CN2"}) {
+		t.Fatalf("unexpected dashboard route paths: %+v", paths)
+	}
 	select {
 	case message := <-notifications:
 		if !strings.Contains(message, "电信去程") || !strings.Contains(message, "1.1.1.1") {
@@ -239,6 +261,48 @@ func TestAgentHeartbeatChecksRouteOnceAndStoresBothDirections(t *testing.T) {
 	request(http.MethodGet, "ping", http.StatusNotFound)
 }
 
+func TestDashboardRoutePathsReadLegacyTraces(t *testing.T) {
+	db, err := store.NewSQLiteStore(filepath.Join(t.TempDir(), "bridge.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	app := &App{store: db}
+	const agentID = "legacy-route-client"
+	if _, err := testRegisterAgent(db, model.AgentRegisterRequest{AgentID: agentID}); err != nil {
+		t.Fatal(err)
+	}
+	run := completedRouteFixture([]model.AgentNetworkTestHop{{IP: "59.43.189.37"}, {IP: "1.0.0.1"}})
+	run.Results = append(run.Results, model.AgentNetworkTestPath{
+		Carrier: "mobile", Direction: "forward", Target: "1.1.1.1",
+		Hops: []model.AgentNetworkTestHop{{IP: "223.120.2.1", ASN: 58807}}, Stats: &model.AgentNetworkStats{Loss: 100},
+	}, model.AgentNetworkTestPath{
+		Carrier: "unicom", Direction: "forward", Hops: []model.AgentNetworkTestHop{{IP: "162.219.85.6", ASN: 10099}},
+	})
+	if claimed, err := db.ClaimAgentRouteCheck(agentID, *run); err != nil || !claimed {
+		t.Fatalf("seed legacy test result: %t, %v", claimed, err)
+	}
+	root := model.AdminUser{Role: model.AdminRoleRoot}
+	view, err := app.dashboardTopologyViewForAdmin(root)
+	if err != nil || len(view.Agents) != 1 {
+		t.Fatalf("load topology dashboard: %v, %+v", err, view.Agents)
+	}
+	paths := view.Agents[0].RoutePaths
+	if len(paths) != 3 || paths[0].Direction != "return" || !slices.Equal(paths[0].Lines, []string{"CN2"}) ||
+		paths[1].Status != "unreachable" || !slices.Equal(paths[1].Lines, []string{"CMIN2"}) ||
+		paths[2].Status != "completed" || len(paths[2].Lines) != 0 {
+		t.Fatalf("unexpected legacy route paths: %+v", paths)
+	}
+	saved, err := db.GetAgentNetworkTest(agentID, "route")
+	if err != nil || saved == nil || len(saved.Results[0].Lines) != 0 {
+		t.Fatalf("reading the dashboard changed the saved run: %+v, %v", saved, err)
+	}
+	view, err = app.dashboardViewForAdmin(model.AdminUser{Role: model.AdminRoleOperator})
+	if err != nil || len(view.Agents) != 1 || len(view.Agents[0].RoutePaths) != 0 {
+		t.Fatalf("operator must not receive route results: %+v, %v", view.Agents, err)
+	}
+}
+
 func TestAgentRouteCheckUsesSavedResultsAndSkipsIneligibleClients(t *testing.T) {
 	db, err := store.NewSQLiteStore(filepath.Join(t.TempDir(), "bridge.db"))
 	if err != nil {
@@ -246,6 +310,8 @@ func TestAgentRouteCheckUsesSavedResultsAndSkipsIneligibleClients(t *testing.T) 
 	}
 	defer db.Close()
 	app := &App{store: db}
+	xray := []string{model.AgentPurposeXrayLine}
+	public := model.EntryConnectionConfig{PublicAddress: "1.1.1.1"}
 	for _, tc := range []struct {
 		name        string
 		purposes    []string
@@ -255,16 +321,22 @@ func TestAgentRouteCheckUsesSavedResultsAndSkipsIneligibleClients(t *testing.T) 
 		outcome     string
 		lines       []string
 	}{
-		{name: "classified IX relay", purposes: []string{model.AgentPurposeIXRelay}, connection: model.EntryConnectionConfig{PublicAddress: "1.1.1.1"}},
-		{name: "legacy IX tag", tags: []string{"IX"}, connection: model.EntryConnectionConfig{PublicAddress: "1.1.1.1"}},
-		{name: "IX only", connection: model.EntryConnectionConfig{PublicAccess: "none", IXEnabled: true}},
-		{name: "already classified", tags: []string{"CN2 GIA"}, connection: model.EntryConnectionConfig{PublicAddress: "1.1.1.1"}},
-		{name: "no public entrance", connection: model.EntryConnectionConfig{PublicAccess: "none"}},
-		{name: "server restart during check", connection: model.EntryConnectionConfig{PublicAddress: "1.1.1.1"},
+		{name: "unclassified", connection: public},
+		{name: "optimized relay", purposes: []string{"optimized_relay"}, connection: public},
+		{name: "domestic entry and xray", purposes: []string{model.AgentPurposeDomesticEntry, model.AgentPurposeXrayLine}, connection: public},
+		{name: "domestic entry tag and xray", purposes: xray, tags: []string{"国内入口"}, connection: public},
+		{name: "domestic entry with an old check", purposes: []string{model.AgentPurposeDomesticEntry}, connection: public,
+			previousRun: completedRouteFixture([]model.AgentNetworkTestHop{{IP: "59.43.189.37"}, {IP: "1.0.0.1"}})},
+		{name: "classified IX relay", purposes: []string{model.AgentPurposeIXRelay, model.AgentPurposeXrayLine}, connection: public},
+		{name: "legacy IX tag", purposes: xray, tags: []string{"IX"}, connection: public},
+		{name: "IX only", purposes: xray, connection: model.EntryConnectionConfig{PublicAccess: "none", IXEnabled: true}},
+		{name: "already classified", purposes: xray, tags: []string{"CN2 GIA"}, connection: public},
+		{name: "no public entrance", purposes: xray, connection: model.EntryConnectionConfig{PublicAccess: "none"}},
+		{name: "server restart during check", purposes: xray, connection: public,
 			previousRun: &model.AgentNetworkTest{Target: "1.1.1.1", StartedAt: time.Now().UTC().Add(-10 * time.Minute)}, outcome: "failed"},
-		{name: "unrecognized legacy check", connection: model.EntryConnectionConfig{PublicAddress: "1.1.1.1"},
+		{name: "unrecognized legacy check", purposes: xray, connection: public,
 			previousRun: completedRouteFixture([]model.AgentNetworkTestHop{{IP: "218.30.48.49", ASN: 4134}, {IP: "1.0.0.1"}}), outcome: "failed"},
-		{name: "recognizable legacy check", connection: model.EntryConnectionConfig{PublicAddress: "1.1.1.1"},
+		{name: "recognizable legacy check", purposes: xray, connection: public,
 			previousRun: completedRouteFixture([]model.AgentNetworkTestHop{{}, {IP: "59.43.189.37"}, {IP: "1.0.0.1"}}),
 			outcome:     "recognized", lines: []string{"CN2"}},
 	} {
@@ -291,8 +363,8 @@ func TestAgentRouteCheckUsesSavedResultsAndSkipsIneligibleClients(t *testing.T) 
 				}
 			}
 			run, err := db.GetAgentNetworkTest(agentID, "route")
-			if err != nil || (tc.outcome == "" && run != nil) ||
-				(tc.outcome != "" && (run == nil || run.CompletedAt == nil || run.Outcome != tc.outcome || !run.StartedAt.Equal(tc.previousRun.StartedAt))) {
+			if err != nil || (tc.previousRun == nil && run != nil) ||
+				(tc.previousRun != nil && (run == nil || run.CompletedAt == nil || run.Outcome != tc.outcome || !run.StartedAt.Equal(tc.previousRun.StartedAt))) {
 				t.Fatalf("unexpected saved route check: %+v, %v", run, err)
 			}
 			saved, _, err := db.GetAgentConfig(agentID)

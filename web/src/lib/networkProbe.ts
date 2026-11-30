@@ -1,6 +1,20 @@
 export const carrierNames = { telecom: '电信', unicom: '联通', mobile: '移动' }
 export type NetworkCarrier = keyof typeof carrierNames
 
+export const routeDirections = {
+  forward: { name: '去程', path: '国内探针 → Client' },
+  return: { name: '回程', path: 'Client → 国内目标' },
+} as const
+
+export const routePathStatusLabels = { completed: '已完成', failed: '检测失败', unreachable: '目标未响应' } as const
+
+export interface AgentRoutePathSummary {
+  carrier: NetworkCarrier
+  direction: keyof typeof routeDirections
+  lines?: string[]
+  status: keyof typeof routePathStatusLabels
+}
+
 const chineseCities: ReadonlyMap<string, string> = new Map([
   ['beijing', '北京'],
   ['changsha', '长沙'],

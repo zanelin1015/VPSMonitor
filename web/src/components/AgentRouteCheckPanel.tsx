@@ -3,18 +3,15 @@ import { Alert, Card, Space, Table, Tag, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { fetchJSON } from '../lib/api'
 import { formatDateTime } from '../lib/appHelpersFormatting'
-import { carrierNames, formatProbeCity, type NetworkCarrier } from '../lib/networkProbe'
+import { carrierNames, formatProbeCity, routeDirections, routePathStatusLabels, type AgentRoutePathSummary } from '../lib/networkProbe'
 
-interface NetworkPath {
-  carrier: NetworkCarrier
-  direction: 'forward' | 'return'
+interface NetworkPath extends AgentRoutePathSummary {
   city?: string
   source_asn?: number
   target?: string
   stats?: { average_ms?: number; loss: number }
   hops?: { ip: string; asn?: number }[]
   route_type?: 'optimized' | 'standard' | 'unknown'
-  lines?: string[]
   error?: string
 }
 
@@ -61,22 +58,25 @@ export function AgentRouteCheckPanel({ agentID, active }: { agentID: string; act
 
   const columns: ColumnsType<NetworkPath> = [
     { title: '运营商', key: 'carrier', width: 82, render: (_, row) => carrierNames[row.carrier] },
-    { title: '方向', key: 'direction', width: 72, render: (_, row) => row.direction === 'forward' ? '去程' : '回程' },
+    { title: '方向', key: 'direction', width: 72, render: (_, row) => <span title={routeDirections[row.direction]?.path}>{routeDirections[row.direction]?.name || '方向未知'}</span> },
     {
       title: '线路类型',
       key: 'route',
       render: (_: unknown, row: NetworkPath) => (
         <Space size={[4, 4]} wrap>
-          <Tag color={row.route_type === 'optimized' ? 'blue' : undefined}>
-            {row.route_type === 'optimized' ? '优化线路' : row.route_type === 'standard' ? '普通线路' : '待确认'}
-          </Tag>
-          {row.lines?.map(line => <Tag key={line}>{line}</Tag>)}
+          {row.lines?.length
+            ? row.lines.map(line => <Tag color={row.route_type === 'optimized' ? 'blue' : undefined} key={line}>{line}</Tag>)
+            : <Typography.Text type="secondary">{row.status === 'failed' ? '—' : '未识别'}</Typography.Text>}
         </Space>
       ),
     },
     { title: '平均 RTT', key: 'rtt', width: 108, render: (_, row) => row.stats?.average_ms == null ? '—' : `${row.stats.average_ms.toFixed(1)} ms` },
     { title: '丢包', key: 'loss', width: 76, render: (_, row) => row.stats ? `${row.stats.loss.toFixed(0)}%` : '—' },
-    { title: '状态', key: 'status', render: (_, row) => row.error || (row.stats?.loss === 100 ? '目标未响应' : row.stats ? '已完成' : '已取得跳点') },
+    {
+      title: '状态',
+      key: 'status',
+      render: (_, row) => <span title={row.error}>{row.status === 'completed' && !row.stats ? '已取得跳点' : routePathStatusLabels[row.status]}</span>,
+    },
   ]
 
   const target = view?.run?.target || view?.target

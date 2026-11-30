@@ -6,7 +6,12 @@ import (
 	"strings"
 )
 
-const AgentPurposeIXRelay = "ix_relay"
+const (
+	AgentPurposeDomesticEntry = "domestic_entry"
+	AgentPurposeIXRelay       = "ix_relay"
+	AgentPurposeXrayLine      = "xray_line"
+)
+
 const CustomerRouteTypeIEPL = "iepl"
 
 type AgentClassification struct {
@@ -17,7 +22,20 @@ type AgentClassification struct {
 	NetworkLines          []string `json:"network_lines,omitempty"`
 }
 
-func (cfg ManagedAgentConfig) HasRecordedNetworkLines() bool {
+func (cfg ManagedAgentConfig) NeedsRouteCheck() bool {
+	classification := cfg.Entry.Classification
+	if classification == nil || !slices.Contains(classification.Purposes, AgentPurposeXrayLine) ||
+		slices.Contains(classification.Purposes, AgentPurposeDomesticEntry) {
+		return false
+	}
+	hasDomesticEntryTag := slices.ContainsFunc(cfg.Tags, func(tag string) bool {
+		return strings.TrimSpace(tag) == "国内入口"
+	})
+	return !hasDomesticEntryTag && cfg.Entry.Connection.PublicAccess != "none" &&
+		!cfg.SkipsPublicNetworkChecks() && !cfg.hasRecordedNetworkLines()
+}
+
+func (cfg ManagedAgentConfig) hasRecordedNetworkLines() bool {
 	if classification := cfg.Entry.Classification; classification != nil && len(classification.NetworkLines) > 0 {
 		return true
 	}
@@ -51,7 +69,7 @@ type AgentAssignmentRoles struct {
 
 func agentPurposeRole(purpose string) string {
 	switch purpose {
-	case "domestic_entry", AgentPurposeIXRelay, "optimized_relay", "xray_line":
+	case AgentPurposeDomesticEntry, AgentPurposeIXRelay, "optimized_relay", AgentPurposeXrayLine:
 		return AgentRoleLine
 	case "residential_exit", "datacenter_exit":
 		return AgentRoleLanding

@@ -11,6 +11,7 @@ import type { AgentLogsResponse, XUIAction, XUIClientView, XUINodeView } from '.
 import { listPagination } from '../lib/pagination';
 import { AgentCertificatesPanel } from './AgentCertificatesPanel';
 import { AgentRouteCheckPanel } from './AgentRouteCheckPanel';
+import { AgentRouteTags } from './AgentRouteTags';
 import { AgentPingMonitorPanel } from './AgentPingMonitorPanel';
 import { AgentTrafficMonitorPanel } from './AgentTrafficMonitorPanel';
 import { AdminHelpHint } from './AdminHelpHint';
@@ -753,7 +754,7 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
           <div>
             <Text type="secondary">当前 Client</Text>
             <Title level={4}>{selectedAgent.agent_name || selectedAgent.agent_id}</Title>
-            {(selectedAgent.entry?.classification?.network_lines || []).map(line => <Tag color="cyan" key={line}>{line}</Tag>)}
+            <AgentRouteTags agent={selectedAgent} />
           </div>
           <Space wrap>
             {canShowXUIControls && selectedAgent.summary.last_collection_err ? (

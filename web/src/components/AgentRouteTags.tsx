@@ -1,0 +1,56 @@
+import { Tag, Typography } from 'antd'
+import { carrierNames, routeDirections, routePathStatusLabels, type AgentRoutePathSummary, type NetworkCarrier } from '../lib/networkProbe'
+import type { DashboardAgentView } from '../types'
+
+const carriers = Object.keys(carrierNames) as NetworkCarrier[]
+const directions = ['forward', 'return'] as const
+
+export function AgentRouteTags({ agent }: { agent: DashboardAgentView }) {
+  const paths = agent.route_paths || []
+  const legacyLines = agent.entry?.classification?.network_lines || []
+  if (!paths.length) {
+    return legacyLines.length ? (
+      <div className="agent-route-tag-group" role="group" aria-label="方向未知">
+        <Typography.Text type="secondary" className="agent-route-tag-caption">方向未知</Typography.Text>
+        <div className="agent-route-tag-items">
+          {legacyLines.map(line => <Tag key={line}>{line}</Tag>)}
+        </div>
+      </div>
+    ) : null
+  }
+
+  return <div className="agent-route-tag-groups">
+    {directions.map(direction => {
+      const { name, path } = routeDirections[direction]
+      const group = paths.filter(item => item.direction === direction)
+      return (
+        <div className="agent-route-tag-group" key={direction} title={path} role="group" aria-label={`${name} · ${path}`}>
+          <Typography.Text type="secondary" className="agent-route-tag-caption">{name}</Typography.Text>
+          <div className="agent-route-tag-items">
+            {carriers.map(carrier => {
+              const result = group.find(item => item.carrier === carrier)
+              return result ? <CarrierRouteTag key={carrier} result={result} /> : null
+            })}
+            {!group.length ? <Typography.Text type="secondary">暂无记录</Typography.Text> : null}
+          </div>
+        </div>
+      )
+    })}
+  </div>
+}
+
+function CarrierRouteTag({ result }: { result: AgentRoutePathSummary }) {
+  const lines = result.lines || []
+  const carrier = carrierNames[result.carrier]
+  const prefix = carrier + ' '
+  const status = routePathStatusLabels[result.status]
+  const detail = lines.length
+    ? lines.map(line => line.startsWith(prefix) ? line.slice(prefix.length) : line).join(' + ')
+    : result.status === 'completed' ? '未识别' : status
+  const hasWarning = result.status !== 'completed'
+  return (
+    <Tag color={hasWarning ? 'orange' : lines.length ? 'cyan' : undefined} title={hasWarning && lines.length ? `${detail} · ${status}` : detail}>
+      {carrier} {detail}
+    </Tag>
+  )
+}

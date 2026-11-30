@@ -20,6 +20,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { filterAssetAgents, type AgentListProps } from '../../lib/agentList'
 import { CountryFlag } from '../../components/CountryFlag'
 import { AgentClassificationModal } from '../../components/AgentClassificationModal'
+import { AgentRouteTags } from '../../components/AgentRouteTags'
 import { AgentTagManager } from '../../components/AgentTagManager'
 import { useListPagination } from '../../hooks/useListPagination'
 import { listPagination } from '../../lib/pagination'
@@ -94,12 +95,20 @@ function AgentPurposeTags({ agent }: { agent: DashboardAgentView }) {
   return <>{agent.entry?.classification?.purposes?.map(purpose => <Tag color="blue" key={purpose}>{purposeLabels[purpose]}</Tag>)}</>
 }
 
-function AgentTags({ agent }: { agent: DashboardAgentView }) {
-  const lines = agent.entry?.classification?.network_lines || []
-  const tags = agent.tags?.filter(tag => !lines.includes(tag)) || []
+function AgentTags({ agent, showPurposes }: { agent: DashboardAgentView; showPurposes: boolean }) {
+  const classification = agent.entry?.classification
+  const lines = new Set([...(classification?.network_lines || []), ...(agent.route_paths || []).flatMap(path => path.lines || [])])
+  const tags = agent.tags?.filter(tag => !lines.has(tag)) || []
+  const hasPurposes = showPurposes && Boolean(classification?.purposes?.length)
+  if (!hasPurposes && !tags.length && !lines.size && !agent.route_paths?.length) {
+    return <Typography.Text type="secondary">—</Typography.Text>
+  }
   return <>
-    {lines.map(line => <Tag color="cyan" key={line}>{line}</Tag>)}
-    {tags.map(tag => <Tag key={tag}>{tag}</Tag>)}
+    {hasPurposes || tags.length ? <Space size={[0, 4]} wrap>
+      {hasPurposes ? <AgentPurposeTags agent={agent} /> : null}
+      {tags.map(tag => <Tag key={tag}>{tag}</Tag>)}
+    </Space> : null}
+    <AgentRouteTags agent={agent} />
   </>
 }
 
@@ -305,17 +314,8 @@ export function AssetsPage(props: AssetsPageProps) {
       title: '标签',
       dataIndex: 'tags',
       key: 'tags',
-      width: 160,
-      render: (_, agent) => (
-        <Space size={[0, 4]} wrap>
-          {filterClassification ? <AgentPurposeTags agent={agent} /> : null}
-          {agent.tags?.length || agent.entry?.classification?.network_lines?.length ? (
-            <AgentTags agent={agent} />
-          ) : (
-            <Typography.Text type="secondary">—</Typography.Text>
-          )}
-        </Space>
-      ),
+      width: props.agents.some(agent => agent.route_paths?.length) ? 360 : 160,
+      render: (_, agent) => <AgentTags agent={agent} showPurposes={filterClassification} />,
     },
     ...(!props.restrictedView
       ? [
@@ -589,10 +589,7 @@ export function AssetsPage(props: AssetsPageProps) {
                 </>
               ) : null}
             </div>
-            <Space wrap>
-              {filterClassification ? <AgentPurposeTags agent={agent} /> : null}
-              <AgentTags agent={agent} />
-            </Space>
+            <AgentTags agent={agent} showPurposes={filterClassification} />
             {props.canManageConfig ? <Button type="link" onClick={() => setClassificationAgents([agent])}>编辑分类</Button> : null}
             <Button block onClick={() => open(agent)} style={{ marginTop: 12 }}>
               查看详情

@@ -25,6 +25,29 @@ func (s *SQLiteStore) GetAgentNetworkTest(agentID, kind string) (*model.AgentNet
 	return &result, nil
 }
 
+func (s *SQLiteStore) ListCompletedAgentRouteChecks() (map[string]model.AgentNetworkTest, error) {
+	rows, err := s.db.Query(`SELECT agent_id, result_json FROM agent_network_tests WHERE kind = 'route'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	results := make(map[string]model.AgentNetworkTest)
+	for rows.Next() {
+		var agentID, raw string
+		if err := rows.Scan(&agentID, &raw); err != nil {
+			return nil, err
+		}
+		var run model.AgentNetworkTest
+		if err := json.Unmarshal([]byte(raw), &run); err != nil {
+			return nil, err
+		}
+		if run.CompletedAt != nil {
+			results[agentID] = run
+		}
+	}
+	return results, rows.Err()
+}
+
 func (s *SQLiteStore) ClaimAgentRouteCheck(agentID string, result model.AgentNetworkTest) (bool, error) {
 	raw, err := json.Marshal(result)
 	if err != nil {
@@ -42,6 +65,8 @@ func (s *SQLiteStore) ClaimAgentRouteCheck(agentID string, result model.AgentNet
 	return count == 1, err
 }
 
+// FinishAgentRouteCheck saves the attempt and reports whether the Client still
+// qualifies for automatic classification and notifications.
 func (s *SQLiteStore) FinishAgentRouteCheck(agentID string, result model.AgentNetworkTest, lines []string) (bool, error) {
 	raw, err := json.Marshal(result)
 	if err != nil {
@@ -64,32 +89,28 @@ func (s *SQLiteStore) FinishAgentRouteCheck(agentID string, result model.AgentNe
 	if count, err := write.RowsAffected(); err != nil || count == 0 {
 		return false, err
 	}
-	if len(lines) > 0 {
-		record, found, err := s.loadAgentTx(tx, agentID)
-		if err != nil {
+	record, found, err := s.loadAgentTx(tx, agentID)
+	if err != nil {
+		return false, err
+	}
+	reportResult := found && record.Config.NeedsRouteCheck()
+	if reportResult && len(lines) > 0 {
+		before := record.Config
+		classification := *before.Entry.Classification
+		classification.NetworkLines = lines
+		record.Config.Entry.Classification = &classification
+		if _, err := tx.Exec(`
+			UPDATE agents SET entry_config_json = json_set(entry_config_json, '$.classification', json(?)), updated_at = ?
+			WHERE agent_id = ?
+		`, mustJSON(classification), time.Now().UTC().Format(time.RFC3339Nano), agentID); err != nil {
 			return false, err
 		}
-		if found && !record.Config.HasRecordedNetworkLines() && !record.Config.SkipsPublicNetworkChecks() {
-			before := record.Config
-			classification := model.AgentClassification{}
-			if before.Entry.Classification != nil {
-				classification = *before.Entry.Classification
-			}
-			classification.NetworkLines = lines
-			record.Config.Entry.Classification = &classification
-			if _, err := tx.Exec(`
-				UPDATE agents SET entry_config_json = json_set(entry_config_json, '$.classification', json(?)), updated_at = ?
-				WHERE agent_id = ?
-			`, mustJSON(classification), time.Now().UTC().Format(time.RFC3339Nano), agentID); err != nil {
-				return false, err
-			}
-			if err := insertReplacementConfigAuditTx(tx, agentID, "system:route-check", before, record.Config); err != nil {
-				return false, err
-			}
+		if err := insertReplacementConfigAuditTx(tx, agentID, "system:route-check", before, record.Config); err != nil {
+			return false, err
 		}
 	}
 	if err := tx.Commit(); err != nil {
 		return false, err
 	}
-	return true, nil
+	return reportResult, nil
 }

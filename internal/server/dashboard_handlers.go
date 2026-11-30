@@ -82,6 +82,7 @@ func (a *App) dashboardViewForAdmin(user model.AdminUser) (model.GlobalDashboard
 		a.realtime.applyToDashboard(&view)
 	}
 	a.sanitizeDashboardForAdmin(user, &view)
+	a.populateDashboardRouteChecks(user, &view)
 
 	cachedView, err := cloneDashboardView(view)
 	if err != nil {
@@ -171,6 +172,7 @@ func (a *App) buildDashboardViewForAdmin(user model.AdminUser, includeTopology b
 		a.realtime.applyToDashboard(&view)
 	}
 	a.sanitizeDashboardForAdmin(user, &view)
+	a.populateDashboardRouteChecks(user, &view)
 	return view, nil
 }
 

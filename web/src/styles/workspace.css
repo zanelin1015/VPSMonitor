@@ -1125,6 +1125,33 @@ textarea,
   margin: 0;
 }
 
+.agent-route-tag-groups {
+  display: grid;
+  gap: 4px;
+  margin-block-start: 4px;
+}
+
+.agent-route-tag-group {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.agent-route-tag-caption {
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.agent-route-tag-items {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.agent-route-tag-items .ant-tag {
+  margin-inline-end: 0;
+}
+
 .agent-feature-switch-panel {
   align-items: center;
   background: linear-gradient(135deg, rgba(14, 165, 233, 0.08), rgba(34, 197, 94, 0.08));

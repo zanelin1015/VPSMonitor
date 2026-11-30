@@ -1,3 +1,5 @@
+import type { AgentRoutePathSummary } from './lib/networkProbe'
+
 export interface VPSSummary {
   hostname?: string
   observed_ip?: string
@@ -1234,6 +1236,7 @@ export interface DashboardTagView {
 
 export interface DashboardAgentView extends AgentListItem {
   assignment_roles?: { line: boolean; landing: boolean }
+  route_paths?: AgentRoutePathSummary[]
   node_count: number
   client_count: number
   online_client_count: number
