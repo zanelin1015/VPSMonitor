@@ -18,6 +18,11 @@ func (s *SQLiteStore) init() error {
 	}
 
 	schema := []string{
+		`CREATE TABLE IF NOT EXISTS agent_network_tests (
+			agent_id TEXT NOT NULL, kind TEXT NOT NULL, result_json TEXT NOT NULL,
+			PRIMARY KEY (agent_id, kind),
+			FOREIGN KEY (agent_id) REFERENCES agents(agent_id) ON DELETE CASCADE
+		);`,
 		`CREATE TABLE IF NOT EXISTS network_interface_observations (agent_id TEXT PRIMARY KEY, reported_at TEXT NOT NULL);`,
 		`CREATE TABLE IF NOT EXISTS network_interface_counters (
 			agent_id TEXT NOT NULL, counter_key TEXT NOT NULL, name TEXT NOT NULL, interface_index INTEGER NOT NULL,

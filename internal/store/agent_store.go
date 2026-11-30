@@ -423,6 +423,7 @@ func (s *SQLiteStore) DeleteAgent(agentID string) error {
 	defer tx.Rollback()
 
 	tables := []string{
+		"agent_network_tests",
 		"network_interface_daily",
 		"network_interface_counters",
 		"network_interface_observations",

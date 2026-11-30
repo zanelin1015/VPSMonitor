@@ -10,6 +10,7 @@ import { ArrowLeftOutlined, ReloadOutlined, SettingOutlined, SwapOutlined } from
 import type { AgentLogsResponse, XUIAction, XUIClientView, XUINodeView } from '../types';
 import { listPagination } from '../lib/pagination';
 import { AgentCertificatesPanel } from './AgentCertificatesPanel';
+import { AgentNetworkTestTools } from './AgentNetworkTestTools';
 import { AdminHelpHint } from './AdminHelpHint';
 import { formatBytes, formatSpeed } from '../lib/traffic';
 import { actionKindLabel, actionStatusColor, actionStatusLabel, billingKeyForClient, findClientBilling, formatDateTime, mergeTagOptions, shortJSON } from '../lib/appHelpers';
@@ -760,6 +761,7 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
             <Button icon={<ArrowLeftOutlined />} onClick={onBackToList}>返回 Client 列表</Button>
             {canShowXUIControls ? <Button disabled={!canOpenXUI} onClick={onOpenXUI}>打开 x-ui 面板</Button> : null}
             <Button icon={<ReloadOutlined />} loading={currentAgentLoading} onClick={onRefreshCurrentAgent}>立即获取 Client 信息</Button>
+            {canManageConfig ? <AgentNetworkTestTools agentID={selectedAgentId} /> : null}
             {!restrictedView ? <Button danger onClick={openRealtimeTerminal}>实时 TTY</Button> : null}
             {!restrictedView ? <Button loading={remoteCommandLoading} onClick={openRemoteCommand}>单次命令</Button> : null}
 

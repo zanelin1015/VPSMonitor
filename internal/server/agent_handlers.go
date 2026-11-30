@@ -155,6 +155,12 @@ func (a *App) handleAgentByID(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, history)
 	case "config":
 		a.handleAgentConfig(w, r, agentID)
+	case "network-tests":
+		if len(parts) != 3 || (parts[2] != "route" && parts[2] != "ping") {
+			writeError(w, http.StatusNotFound, "route not found")
+			return
+		}
+		a.handleAgentNetworkTest(w, r, agentID, parts[2])
 	case "realm":
 		if len(parts) == 3 && parts[2] == "traffic" {
 			a.handleRealmTraffic(w, r, agentID)

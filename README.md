@@ -296,6 +296,12 @@ Realm 支持按监听规则查询周期流量：更新 Server 和 Client 后，�
 
 此功能登记已有映射，不会创建 Docker 端口映射、修改防火墙或供应商 NAT 设置。保存后更新订阅；已经导入的静态节点需重新导入，已保存的出站需重新选择来源并保存。升级会保留原有 Client 配置与映射。
 
+## Client 线路检测和在线 Ping
+
+在 Client 详情打开「线路检测」，一次测国内三网去程与回程。Server 保存各方向最近一次的线路类型、跳点和统计结果。去程用 Globalping 测已配置的公网入口，目标和结果可公开访问。回程由该 Client 发起，默认用 NextTrace 的上海电信、上海联通、广州移动 IPv4 测试端点。可在 Server 的 `network_test_return_targets` 用 `telecom`、`unicom`、`mobile` 指定自有测试域名或公网 IPv4。Linux 回程使用 `mtr` 或 `traceroute`，Windows 使用 `tracert`。界面按 ASN 标记可观测线路，证据不足时显示待确认。
+
+「在线 Ping」默认测三网去程，也可勾选同时测回程。两个方向分别报告各自测得的 RTT 和丢包。
+
 ## Clash/Mihomo 与新版 REALITY
 
 客户订阅根据实际承接 VLESS REALITY 入站的 Xray 核心版本生成握手参数。Xray 26.9.8 及更新版本输出 `reality-opts.support-x25519mlkem768: true`，并使用支持该密钥交换的 `client-fingerprint: chrome`；旧版本和核心版本未知时保留原订阅参数。普通 TLS 节点不受影响，Realm/HAProxy 转发链路使用后端 Xray 入站的版本，而不是端口转发机器的版本。未托管的第三方前置代理无法自动判断核心版本。

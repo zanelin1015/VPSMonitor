@@ -1,0 +1,139 @@
+package server
+
+import (
+	"context"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"slices"
+	"strconv"
+	"sync"
+	"time"
+
+	"bridge-core/internal/model"
+)
+
+// APNIC registers this interface range as AS10099 even when RIPE RIS
+// has no route for the hop IP. See https://rdap.apnic.net/ip/162.219.85.6.
+var unicomInternationalInterfaces = netip.MustParsePrefix("162.219.85.0/24")
+
+func enrichNetworkTestRoutes(ctx context.Context, paths []model.AgentNetworkTestPath) {
+	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
+	defer cancel()
+	missing := make(map[netip.Addr][]*model.AgentNetworkTestHop)
+	for i := range paths {
+		path := &paths[i]
+		for j := range path.Hops {
+			hop := &path.Hops[j]
+			ip, err := netip.ParseAddr(hop.IP)
+			if err != nil || !networkTestPublicIP(ip) || ip.String() == path.Target || hop.ASN > 0 {
+				continue
+			}
+			ip = ip.Unmap()
+			if unicomInternationalInterfaces.Contains(ip) {
+				hop.ASN = 10099
+				continue
+			}
+			missing[ip] = append(missing[ip], hop)
+		}
+	}
+	var workers sync.WaitGroup
+	addresses := make(chan netip.Addr)
+	for range min(10, len(missing)) {
+		workers.Go(func() {
+			for ip := range addresses {
+				asn := lookupNetworkTestASN(ctx, ip)
+				for _, hop := range missing[ip] {
+					hop.ASN = asn
+				}
+			}
+		})
+	}
+	for ip := range missing {
+		select {
+		case addresses <- ip:
+		case <-ctx.Done():
+		}
+	}
+	close(addresses)
+	workers.Wait()
+	for i := range paths {
+		if paths[i].Error == "" && !slices.ContainsFunc(paths[i].Hops, func(hop model.AgentNetworkTestHop) bool { return hop.IP != "" }) {
+			paths[i].Error = "未取得路由跳点"
+		}
+		classifyNetworkTestPath(&paths[i])
+	}
+}
+
+func lookupNetworkTestASN(ctx context.Context, ip netip.Addr) int {
+	var reply struct {
+		Data struct {
+			ASNs []string `json:"asns"`
+		} `json:"data"`
+	}
+	endpoint := "https://stat.ripe.net/data/network-info/data.json?resource=" + url.QueryEscape(ip.String())
+	if err := requestNetworkTestJSON(ctx, http.MethodGet, endpoint, nil, &reply); err != nil || len(reply.Data.ASNs) != 1 {
+		return 0
+	}
+	asn, _ := strconv.Atoi(reply.Data.ASNs[0])
+	return max(asn, 0)
+}
+
+func classifyNetworkTestPath(path *model.AgentNetworkTestPath) {
+	path.RouteType = "unknown"
+	path.Lines = nil
+	observed := make([]int, 0, len(path.Hops))
+	reached, incomplete := false, false
+	for _, hop := range path.Hops {
+		addr, err := netip.ParseAddr(hop.IP)
+		if err != nil {
+			incomplete = true
+			continue
+		}
+		addr = addr.Unmap()
+		if addr.String() == path.Target {
+			reached = true
+			break
+		}
+		if !networkTestPublicIP(addr) {
+			continue
+		}
+		if hop.ASN <= 0 {
+			incomplete = true
+			continue
+		}
+		if !slices.Contains(observed, hop.ASN) {
+			observed = append(observed, hop.ASN)
+		}
+	}
+	if slices.Contains(observed, 4809) {
+		path.Lines = append(path.Lines, "CN2")
+		path.RouteType = "optimized"
+	}
+	if slices.Contains(observed, 9929) {
+		line := "9929"
+		if slices.Contains(observed, 10099) {
+			line = "9929/10099"
+		}
+		path.Lines = append(path.Lines, line)
+		path.RouteType = "optimized"
+	} else if slices.Contains(observed, 10099) {
+		path.Lines = append(path.Lines, "联通国际 10099")
+	}
+	if slices.Contains(observed, 58807) {
+		path.Lines = append(path.Lines, "CMIN2")
+		path.RouteType = "optimized"
+	}
+	if len(path.Lines) > 0 || !reached || incomplete || len(observed) < 2 {
+		return
+	}
+	for _, standard := range []struct {
+		asn  int
+		line string
+	}{{4134, "电信 163"}, {4837, "联通 169"}, {58453, "移动 CMI"}} {
+		if slices.Contains(observed, standard.asn) {
+			path.Lines = append(path.Lines, standard.line)
+			path.RouteType = "standard"
+		}
+	}
+}

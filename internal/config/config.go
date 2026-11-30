@@ -35,6 +35,8 @@ type ServerConfig struct {
 	SnapshotRetentionDays  int               `json:"snapshot_retention_days"`
 	SnapshotRetentionCount int               `json:"snapshot_retention_count"`
 	Agents                 []ServerAgentAuth `json:"agents"`
+
+	NetworkTestReturnTargets map[string]string `json:"network_test_return_targets,omitempty"`
 }
 
 type ServerAgentAuth struct {

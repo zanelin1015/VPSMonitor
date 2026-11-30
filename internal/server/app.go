@@ -36,6 +36,7 @@ type App struct {
 	areaRealtimeMu      sync.Mutex
 	areaRealtimeCache   areaManagerRealtimeContextCache
 	lookupCacheMu       sync.Mutex
+	networkTestJobs     sync.Map
 	updateLatestMu      sync.Mutex
 	updateLatestCache   map[string]updateLatestCacheEntry
 	trustedProxies      []netip.Prefix
