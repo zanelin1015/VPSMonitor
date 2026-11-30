@@ -88,12 +88,16 @@ func TestAgentNetworkTestsStoreBothDirectionsAndIndependentPing(t *testing.T) {
 				Type      string                  `json:"type"`
 				Target    string                  `json:"target"`
 				Locations []networktest.Selection `json:"locations"`
+				Options   map[string]int          `json:"measurementOptions"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 				return nil, err
 			}
 			if r.Method != http.MethodPost || request.Target != "1.1.1.1" || len(request.Locations) != 3 || request.Locations[1].ASN != 4837 || request.Locations[1].Limit != 1 {
 				return nil, fmt.Errorf("unexpected provider request: %+v", request)
+			}
+			if _, ok := request.Options["ipVersion"]; ok {
+				return nil, fmt.Errorf("Globalping rejects ipVersion for literal IP targets")
 			}
 			postedTypes <- request.Type
 			body = fmt.Sprintf(`{"id":%q}`, request.Type)

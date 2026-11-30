@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -112,13 +113,9 @@ func RunGlobalping(ctx context.Context, client *http.Client, kind, host string) 
 	if kind == "route" {
 		testType, packets = "mtr", 3
 	}
-	ipVersion := 4
-	if ip.Is6() {
-		ipVersion = 6
-	}
 	request := map[string]any{
 		"type": testType, "target": target, "locations": selected,
-		"measurementOptions": map[string]any{"packets": packets, "ipVersion": ipVersion},
+		"measurementOptions": map[string]any{"packets": packets},
 	}
 	var created struct {
 		ID string `json:"id"`
@@ -246,7 +243,36 @@ func RequestJSON(ctx context.Context, client *http.Client, method, endpoint stri
 	}
 	defer response.Body.Close()
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
+		if response.StatusCode == http.StatusBadRequest {
+			if detail := validationErrorDetail(response.Body); detail != "" {
+				return fmt.Errorf("HTTP %d: %s", response.StatusCode, detail)
+			}
+		}
 		return fmt.Errorf("HTTP %d", response.StatusCode)
 	}
 	return json.NewDecoder(io.LimitReader(response.Body, 12<<20)).Decode(output)
+}
+
+func validationErrorDetail(body io.Reader) string {
+	var response struct {
+		Error struct {
+			Type    string            `json:"type"`
+			Message string            `json:"message"`
+			Params  map[string]string `json:"params"`
+		} `json:"error"`
+	}
+	if err := json.NewDecoder(io.LimitReader(body, 8<<10)).Decode(&response); err != nil || response.Error.Type != "validation_error" {
+		return ""
+	}
+	details := []string{response.Error.Message}
+	for _, field := range slices.Sorted(maps.Keys(response.Error.Params)) {
+		details = append(details, field+": "+response.Error.Params[field])
+	}
+	message := strings.TrimSpace(strings.Join(details, " "))
+	// Leave room for the status and operation in the stored 512-byte error.
+	const maxDetailBytes = 400
+	if len(message) > maxDetailBytes {
+		message = strings.ToValidUTF8(message[:maxDetailBytes], "") + "…"
+	}
+	return message
 }
