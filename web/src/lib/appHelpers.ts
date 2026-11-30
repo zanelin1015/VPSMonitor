@@ -62,7 +62,7 @@ export type {
   XUIRoutingActionForm,
 } from './xuiActionForms'
 
-export { shortJSON, summarizeConfigAudit, confidenceLabel, formatExpiryTime, formatDateTime, formatRelativeTime, scopeLabel, scopeColor, summarizeRule } from './appHelpersFormatting'
+export { shortJSON, confidenceLabel, formatExpiryTime, formatDateTime, formatRelativeTime, scopeLabel, scopeColor, summarizeRule } from './appHelpersFormatting'
 export { parseTagInput, mergeTagOptions, mergeDashboardTagOptions, parseAddressInput, formatAddressInput, tagChipStyle } from './appHelpersTags'
 export {
   normalizeRenewalConfig,

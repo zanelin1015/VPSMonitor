@@ -156,11 +156,11 @@ func (a *App) handleAgentByID(w http.ResponseWriter, r *http.Request) {
 	case "config":
 		a.handleAgentConfig(w, r, agentID)
 	case "network-tests":
-		if len(parts) != 3 || (parts[2] != "route" && parts[2] != "ping") {
+		if len(parts) != 3 || parts[2] != "route" {
 			writeError(w, http.StatusNotFound, "route not found")
 			return
 		}
-		a.handleAgentNetworkTest(w, r, agentID, parts[2])
+		a.handleAgentNetworkTest(w, r, agentID)
 	case "ping-monitor":
 		if len(parts) != 2 {
 			writeError(w, http.StatusNotFound, "route not found")

@@ -42,7 +42,7 @@ func TestNetworkTestClassificationUsesIntermediateEvidence(t *testing.T) {
 	}
 }
 
-func TestAgentNetworkTestsStoreBothDirectionsAndIndependentPing(t *testing.T) {
+func TestAgentNetworkTestsStoreBothDirectionsAndRejectManualPing(t *testing.T) {
 	db, err := store.NewSQLiteStore(filepath.Join(t.TempDir(), "bridge.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -103,8 +103,6 @@ func TestAgentNetworkTestsStoreBothDirectionsAndIndependentPing(t *testing.T) {
 			body = fmt.Sprintf(`{"id":%q}`, request.Type)
 		case "/v1/measurements/mtr":
 			body = `{"status":"finished","results":[{"probe":{"country":"CN","city":"Wuhan","asn":4837},"result":{"status":"finished","resolvedAddress":"1.1.1.1","hops":[{"resolvedAddress":"218.105.2.197","asn":[9929]},{"resolvedAddress":"162.219.85.6"},{"resolvedAddress":"1.1.1.1","stats":{"total":3,"rcv":3,"avg":158}}]}}]}`
-		case "/v1/measurements/ping":
-			body = `{"status":"finished","results":[{"probe":{"country":"CN","city":"Guangzhou","asn":56040},"result":{"status":"finished","resolvedAddress":"1.1.1.1","stats":{"total":5,"rcv":0,"avg":0}}}]}`
 		case "/data/network-info/data.json":
 			if r.URL.Query().Get("resource") != "61.164.6.189" {
 				return nil, fmt.Errorf("unexpected IP enrichment: %s", r.URL.RawQuery)
@@ -205,20 +203,6 @@ func TestAgentNetworkTestsStoreBothDirectionsAndIndependentPing(t *testing.T) {
 		t.Fatalf("unexpected route provider type: %s", got)
 	}
 
-	request(http.MethodPost, "ping", http.StatusAccepted)
-	var ping *model.AgentNetworkTest
-	wait(func() bool {
-		ping = request(http.MethodGet, "ping", http.StatusOK).Run
-		return ping != nil && ping.CompletedAt != nil
-	})
-	if ping.IncludeReturn || len(ping.Results) != 3 || ping.Results[2].Stats == nil || ping.Results[2].Stats.Loss != 100 || ping.Results[2].Stats.AverageMS != nil {
-		t.Fatalf("unexpected stored ping result: %+v", ping)
-	}
-	if got := <-postedTypes; got != "ping" {
-		t.Fatalf("unexpected ping provider type: %s", got)
-	}
-	actions, err := db.ListXUIActions(agentID, 5)
-	if err != nil || len(actions) != 1 {
-		t.Fatalf("forward-only ping queued a return action: %v, %v", actions, err)
-	}
+	request(http.MethodPost, "ping", http.StatusNotFound)
+	request(http.MethodGet, "ping", http.StatusNotFound)
 }

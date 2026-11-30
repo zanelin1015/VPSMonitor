@@ -58,6 +58,16 @@ export function entryAccessLabel(connection: EntryConnectionConfig): string {
   return ix_enabled ? publicLabel + ' + IX' : publicLabel
 }
 
+export function clientEntryVisibility(entry?: AgentEntryConfig, tags: string[] = []) {
+  const connection = normalizeEntryAccess(entry?.connection)
+  const tagNames = tags.map((tag) => tag.trim().toLowerCase())
+  const ixRelay = entry?.classification?.purposes?.includes('ix_relay') || tagNames.includes('ix') || tagNames.includes('ix 中转')
+  return {
+    showConnection: Boolean(ixRelay || connection.ix_enabled || connection.public_access === 'nat' || tagNames.includes('nat')),
+    showCertificates: !(ixRelay || (connection.ix_enabled && connection.public_access === 'none')),
+  }
+}
+
 export function validEntryHost(host: string): boolean {
   const value = host.trim()
   if (value.includes(':')) {

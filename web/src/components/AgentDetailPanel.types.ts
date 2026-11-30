@@ -1,4 +1,4 @@
-import type { AgentEntryConfig, AgentLogsResponse, ConfigAuditLog, CustomerAssignmentDraft, DashboardAgentView, GlobalDashboardView, ManagedAgentConfig, TopologyLinkView, VPSRenewalConfig, XUIAction, XUIClientBillingConfig, XUIClientConfigSave, XUIClientView, XUIConfig, XUINodeView, XUIOverview } from '../types'
+import type { AgentEntryConfig, AgentLogsResponse, CustomerAssignmentDraft, DashboardAgentView, GlobalDashboardView, ManagedAgentConfig, TopologyLinkView, VPSRenewalConfig, XUIAction, XUIClientBillingConfig, XUIClientConfigSave, XUIClientView, XUIConfig, XUINodeView, XUIOverview } from '../types'
 import type { RoutingRulesDeletePayload } from '../lib/routingRules'
 import type { RoutingRuleUpdatePayload } from '../lib/routingRuleEditor'
 import type { OutboundsDeletePayload } from '../lib/outbounds'
@@ -12,8 +12,6 @@ export interface AgentDetailPanelProps {
   agentLogsError: string
   agentLogsLoading: boolean
   clientSearch: string
-  configAudits: ConfigAuditLog[]
-  configAuditsLoading: boolean
   configError: string
   configLoading: boolean
   configSavingSection: ConfigSectionKey | null

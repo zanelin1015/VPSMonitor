@@ -37,8 +37,6 @@ type Options = Pick<
     | 'agentLogsError'
     | 'agentLogsLoading'
     | 'managedConfig'
-    | 'configAudits'
-    | 'configAuditsLoading'
     | 'configError'
     | 'configLoading'
     | 'configSavingSection'
@@ -60,7 +58,6 @@ type Options = Pick<
     | 'isCurrentAgentRequest'
     | 'setSavedManagedConfig'
     | 'setManagedConfig'
-    | 'loadConfigAudits'
     | 'saveManagedConfigSection'
     | 'savePrimaryDomain'
     | 'saveAreaAgentTags'
@@ -135,8 +132,6 @@ export function buildAgentDetailProps({
   canManageSystem,
   isAreaManagerAccount,
   clientSearch,
-  configAudits,
-  configAuditsLoading,
   configError,
   configLoading,
   configSavingSection,
@@ -214,7 +209,6 @@ export function buildAgentDetailProps({
   setSavedManagedConfig,
   setManagedConfig,
   loadAgents,
-  loadConfigAudits,
   scheduleXUIActionResultRefresh,
   saveManagedConfigSection,
   savePrimaryDomain,
@@ -231,8 +225,6 @@ export function buildAgentDetailProps({
     canManageConfig: canManageSystem,
     restrictedView: isAreaManagerAccount,
     clientSearch: clientSearch,
-    configAudits: configAudits,
-    configAuditsLoading: configAuditsLoading,
     configError: configError,
     configLoading: configLoading,
     configSavingSection: configSavingSection,
@@ -367,7 +359,6 @@ export function buildAgentDetailProps({
       setManagedConfig(mergeBilling)
       void loadAgents({ silent: true })
       void loadOverview(selectedAgentId, { silent: true })
-      if (canManageSystem) void loadConfigAudits(selectedAgentId, { silent: true })
       scheduleXUIActionResultRefresh(save.action?.agent_id || selectedAgentId)
       ;[1000, 3000, 8000, 15000].forEach((delay) =>
         window.setTimeout(() => void loadOverview(selectedAgentId, { silent: true }), delay),

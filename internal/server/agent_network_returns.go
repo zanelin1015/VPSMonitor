@@ -16,7 +16,7 @@ import (
 
 const networkTestOutputMarker = "VPSMONITOR_NETWORK_TEST "
 
-func (a *App) runAgentNetworkReturn(ctx context.Context, key networkTestKey, actor model.XUIActionActor, osName string) []model.AgentNetworkTestPath {
+func (a *App) runAgentNetworkReturn(ctx context.Context, agentID string, actor model.XUIActionActor, osName string) []model.AgentNetworkTestPath {
 	rows := networktest.Rows("return")
 	if osName == "" {
 		return networktest.RowsError(rows, "Client 尚未上报系统信息")
@@ -41,11 +41,11 @@ func (a *App) runAgentNetworkReturn(ctx context.Context, key networkTestKey, act
 		}
 		rows[i].Target = ip.String()
 	}
-	shell, command := agentNetworkReturnCommand(rows, key.kind, osName)
+	shell, command := agentNetworkReturnCommand(rows, osName)
 	if command == "" {
 		return rows
 	}
-	action, err := a.store.CreateXUIActionWithActor(key.agentID, model.XUIActionRequest{
+	action, err := a.store.CreateXUIActionWithActor(agentID, model.XUIActionRequest{
 		Kind:    model.XUIActionExecuteCommand,
 		Payload: map[string]any{"command": command, "shell": shell, "timeout_seconds": 84},
 	}, actor)
@@ -53,7 +53,7 @@ func (a *App) runAgentNetworkReturn(ctx context.Context, key networkTestKey, act
 		return networktest.RowsError(rows, "下发回程测试失败")
 	}
 	if a.realtime != nil {
-		a.dispatchXUIActionRealtime(key.agentID, action)
+		a.dispatchXUIActionRealtime(agentID, action)
 	}
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
@@ -61,13 +61,13 @@ func (a *App) runAgentNetworkReturn(ctx context.Context, key networkTestKey, act
 		select {
 		case <-ctx.Done():
 			// Retire pending work so an offline Client does not run it on reconnect.
-			_, _ = a.store.CompleteXUIAction(key.agentID, action.ID, model.XUIActionResultRequest{
+			_, _ = a.store.CompleteXUIAction(agentID, action.ID, model.XUIActionResultRequest{
 				Status: model.XUIActionStatusFailed, Error: "回程测试超时",
 			})
 			return networktest.RowsError(rows, "回程测试超时，请检查 Client 是否在线")
 		case <-ticker.C:
 		}
-		current, found, err := a.store.GetXUIAction(key.agentID, action.ID)
+		current, found, err := a.store.GetXUIAction(agentID, action.ID)
 		if err != nil || !found {
 			return networktest.RowsError(rows, "读取回程测试结果失败")
 		}
@@ -80,7 +80,7 @@ func (a *App) runAgentNetworkReturn(ctx context.Context, key networkTestKey, act
 	}
 }
 
-func agentNetworkReturnCommand(rows []model.AgentNetworkTestPath, kind, osName string) (string, string) {
+func agentNetworkReturnCommand(rows []model.AgentNetworkTestPath, osName string) (string, string) {
 	var command strings.Builder
 	windows := strings.EqualFold(osName, "windows")
 	for _, row := range rows {
@@ -91,9 +91,7 @@ func agentNetworkReturnCommand(rows []model.AgentNetworkTestPath, kind, osName s
 		target := addr.String()
 		fmt.Fprint(&command, "\n")
 		if windows {
-			if kind == "route" {
-				fmt.Fprintf(&command, "Write-Output '%s%s trace'\ntracert.exe -d -h 22 -w 300 %s\n", networkTestOutputMarker, row.Carrier, target)
-			}
+			fmt.Fprintf(&command, "Write-Output '%s%s trace'\ntracert.exe -d -h 22 -w 300 %s\n", networkTestOutputMarker, row.Carrier, target)
 			fmt.Fprintf(&command, "Write-Output '%s%s ping-json'\n", networkTestOutputMarker, row.Carrier)
 			fmt.Fprintf(&command, "$probe = [Net.NetworkInformation.Ping]::new()\n"+
 				"$samples = @(1..5 | ForEach-Object { try { $reply = $probe.Send('%s', 850); if ($reply.Status -eq 'Success') { $reply.RoundtripTime } } catch {} })\n"+
@@ -101,12 +99,10 @@ func agentNetworkReturnCommand(rows []model.AgentNetworkTestPath, kind, osName s
 				"@{total=5;rcv=$samples.Count;avg=($samples | Measure-Object -Average).Average} | ConvertTo-Json -Compress\n", target)
 			continue
 		}
-		if kind == "route" {
-			fmt.Fprintf(&command, "if command -v mtr >/dev/null 2>&1 && trace=$(LC_ALL=C mtr -4 -n -r --json -c 3 -m 25 -G 1 %s 2>/dev/null) && [ -n \"$trace\" ]; then\n", target)
-			fmt.Fprintf(&command, "  printf '%%s\\n%%s\\n' '%s%s mtr' \"$trace\"\n", networkTestOutputMarker, row.Carrier)
-			fmt.Fprintf(&command, "elif command -v traceroute >/dev/null 2>&1; then\n  printf '%%s\\n' '%s%s trace'\n  LC_ALL=C traceroute -n -q 1 -w 1 -m 20 %s 2>/dev/null\n", networkTestOutputMarker, row.Carrier, target)
-			fmt.Fprintf(&command, "else\n  printf '%%s\\n' '%s%s missing'\nfi\n", networkTestOutputMarker, row.Carrier)
-		}
+		fmt.Fprintf(&command, "if command -v mtr >/dev/null 2>&1 && trace=$(LC_ALL=C mtr -4 -n -r --json -c 3 -m 25 -G 1 %s 2>/dev/null) && [ -n \"$trace\" ]; then\n", target)
+		fmt.Fprintf(&command, "  printf '%%s\\n%%s\\n' '%s%s mtr' \"$trace\"\n", networkTestOutputMarker, row.Carrier)
+		fmt.Fprintf(&command, "elif command -v traceroute >/dev/null 2>&1; then\n  printf '%%s\\n' '%s%s trace'\n  LC_ALL=C traceroute -n -q 1 -w 1 -m 20 %s 2>/dev/null\n", networkTestOutputMarker, row.Carrier, target)
+		fmt.Fprintf(&command, "else\n  printf '%%s\\n' '%s%s missing'\nfi\n", networkTestOutputMarker, row.Carrier)
 		pingTimeout := "-W 1"
 		if strings.EqualFold(osName, "darwin") || strings.EqualFold(osName, "freebsd") {
 			pingTimeout = "-W 1000"

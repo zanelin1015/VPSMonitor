@@ -16,7 +16,7 @@ import { AdminHelpHint } from './AdminHelpHint';
 import { formatBytes, formatSpeed } from '../lib/traffic';
 import { actionKindLabel, actionStatusColor, actionStatusLabel, billingKeyForClient, findClientBilling, formatDateTime, mergeTagOptions, shortJSON } from '../lib/appHelpers';
 import { buildCertificateDomainOptions } from '../lib/managedConfigHelpers';
-import { entryMappingScope, normalizeEntryAccess, publicMappingIsActive } from '../lib/entryConnection';
+import { clientEntryVisibility, entryMappingScope, normalizeEntryAccess, publicMappingIsActive } from '../lib/entryConnection';
 import { renderGlobalOverviewPanel } from './DashboardTopologyPanels';
 import { FeatureSwitch } from './AgentDetailTerminal';
 import { ManagedConfigPanel } from './ManagedConfigPanel';
@@ -43,8 +43,6 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
     agentLogsError,
     agentLogsLoading,
     clientSearch,
-    configAudits,
-    configAuditsLoading,
     configError,
     configLoading,
     configSavingSection,
@@ -165,6 +163,10 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
   }
   const realmRuleCount = managedConfig?.entry?.port_forwarding?.rules?.length || selectedAgent.entry?.port_forwarding?.rules?.length || 0
   const connection = normalizeEntryAccess(entryConfig.connection)
+  const savedEntryVisibility = clientEntryVisibility(selectedAgent.entry, selectedAgent.tags)
+  const draftEntryVisibility = clientEntryVisibility(entryConfig, managedConfig?.tags || selectedAgent.tags)
+  const showEntryTabs = canManageConfig && (savedEntryVisibility.showConnection || draftEntryVisibility.showConnection)
+  const showCertificates = !restrictedView && savedEntryVisibility.showCertificates && draftEntryVisibility.showCertificates
   const mappingCount = (scope: 'public' | 'ix' | 'docker') => entryConfig.mappings?.filter((mapping) => mapping.use_for_export && entryMappingScope(mapping) === scope && (scope !== 'public' || publicMappingIsActive(entryConfig, mapping))).length || 0
   const dockerBridge = connection.deployment === 'docker' && connection.docker_network === 'bridge'
   const portPolicyCount = managedConfig?.entry?.network_policy?.rules?.length || selectedAgent.entry?.network_policy?.rules?.length || selectedAgent.network_policy?.rules?.length || 0
@@ -316,7 +318,7 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
     },
   ]
 
-  function renderManagedConfigSection(section: 'basic' | 'xui' | 'nat' | 'network' | 'realm' | 'haproxy' | 'audit') {
+  function renderManagedConfigSection(section: 'basic' | 'xui' | 'network' | 'realm' | 'haproxy') {
     return (
       <ManagedConfigPanel
         selectedAgent={selectedAgent}
@@ -347,8 +349,6 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
         onXUIChange={onXUIChange}
         onCopyRealmConfig={onCopyRealmConfig}
         realmCopyLoading={realmCopyLoading}
-        configAudits={configAudits}
-        configAuditsLoading={configAuditsLoading}
         currencyOptions={currencyOptions}
         section={section}
       />
@@ -590,7 +590,7 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
   ]
   const entryInnerKeys = new Set(entryInnerTabs.map((item) => item.key))
   const entryInnerActiveKey = entryInnerKeys.has(activeTabKey) ? activeTabKey : 'nat-connection'
-  const entryTabs: TabsProps['items'] = canManageConfig ? [{
+  const entryTabs: TabsProps['items'] = showEntryTabs ? [{
     key: 'nat',
     label: '连接与入口',
     children: (
@@ -684,8 +684,8 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
           />
         </Space>
       ),
-    },
-    {
+    }] : []),
+    ...(showCertificates ? [{
       key: 'certificates',
       label: `本机证书 (${overview?.certificates.length || 0})`,
       children: <AgentCertificatesPanel
@@ -708,11 +708,6 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
         ),
         children: renderManagedConfigSection('basic'),
       },
-      {
-        key: 'config-audits',
-        label: `配置记录 (${configAudits.length})`,
-        children: renderManagedConfigSection('audit'),
-      },
     ] : []),
   ]
 
@@ -729,7 +724,7 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
   ]
   const effectiveActiveTabKey = featureEnabled.xui && (activeTabKey === 'xui' || xuiInnerTabKeys.has(activeTabKey))
     ? 'xui'
-    : canManageConfig && ['nat', 'nat-connection', 'nat-port-mapping', 'ix-port-mapping', 'entry-connection'].includes(activeTabKey)
+    : showEntryTabs && ['nat', 'nat-connection', 'nat-port-mapping', 'ix-port-mapping', 'entry-connection'].includes(activeTabKey)
       ? 'nat'
     : detailTabs.some((item) => item?.key === activeTabKey) ? activeTabKey : 'overview'
   const canShowXUIControls = !restrictedView && featureEnabled.xui

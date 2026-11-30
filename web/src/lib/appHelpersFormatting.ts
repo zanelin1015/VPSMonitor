@@ -1,4 +1,4 @@
-import type { ConfigAuditLog, ManagedAgentConfig, XUIRoutingRuleView } from '../types'
+import type { XUIRoutingRuleView } from '../types'
 
 export function shortJSON(value: unknown): string {
   if (!value || (typeof value === 'object' && Object.keys(value as Record<string, unknown>).length === 0)) {
@@ -6,31 +6,6 @@ export function shortJSON(value: unknown): string {
   }
   const text = JSON.stringify(value)
   return text.length > 140 ? `${text.slice(0, 140)}...` : text
-}
-
-export function summarizeConfigAudit(item: ConfigAuditLog): string {
-  const before = (item.before || {}) as ManagedAgentConfig
-  const after = (item.after || {}) as ManagedAgentConfig
-  const changes: string[] = []
-  if (before.agent_name !== after.agent_name) {
-    changes.push('名称')
-  }
-  if (before.customer_display_name !== after.customer_display_name) {
-    changes.push('用户展示名称')
-  }
-  if (JSON.stringify(before.tags || []) !== JSON.stringify(after.tags || [])) {
-    changes.push('标签')
-  }
-  if (JSON.stringify(before.renewal || {}) !== JSON.stringify(after.renewal || {})) {
-    changes.push('VPS 周期')
-  }
-  if (JSON.stringify(before.entry || {}) !== JSON.stringify(after.entry || {})) {
-    changes.push('入口/NAT')
-  }
-  if (JSON.stringify(before.xui || {}) !== JSON.stringify(after.xui || {})) {
-    changes.push('X-UI')
-  }
-  return changes.length ? `修改了 ${changes.join('、')}` : '保存了配置'
 }
 
 export function confidenceLabel(value?: string): string {

@@ -288,7 +288,7 @@ Realm 支持按监听规则查询周期流量：更新 Server 和 Client 后，�
 
 ## Client 连接与入口
 
-在「Client 详情 → 连接与入口」按实际入站路径配置公网和 IX。公网选「无」「直连」或「NAT」。供应商或上游网关提供入站端口映射时选 NAT，填写供应商提供的入口地址。IX 独立启用，地址填写具备相应 IX 路由的成员网络可达的域名或 IP。旧 CNIX 配置按「公网 NAT + IX」读取，只有 IX 的线路可将公网入口改为「无」。
+「Client 详情 → 连接与入口」适用于 IX 和 NAT Client。新 Client 可先选择「IX 中转」用途，或在基础信息保存「NAT」标签，再打开该页。公网选「无」「直连」或「NAT」。供应商或上游网关提供入站端口映射时选 NAT，填写供应商提供的入口地址。IX 独立启用，地址填写具备相应 IX 路由的成员网络可达的域名或 IP。旧 CNIX 配置按「公网 NAT + IX」读取，只有 IX 的线路可将公网入口改为「无」。
 
 - 「公网端口映射」登记 NAT 提供的公网端口。公网直连沿用监听端口，或 Docker Bridge 的宿主机端口。
 - IX 默认使用监听端口。IX 路径有额外的端口映射时，在「IX 端口映射」绑定对应的 x-ui 入站、Realm 或 HAProxy 规则。
@@ -296,11 +296,11 @@ Realm 支持按监听规则查询周期流量：更新 Server 和 Client 后，�
 
 连接设置可分别预览公网和 IX 入口。客户公网订阅使用公网入口，具备 IX 路由的使用者可以在 Client 的客户端列表中单独导出 IX 链接和二维码。这里登记已经生效的映射，实际转发由服务器或供应商配置。
 
-## Client 线路检测和在线 Ping
+## Client 线路检测和网络监控
 
 在 Client 详情打开「线路检测」，一次测国内三网去程与回程。Server 保存各方向最近一次的线路类型、跳点和统计结果。去程用 Globalping 测已配置的公网入口，目标和结果可公开访问。回程由该 Client 发起，默认用 NextTrace 的上海电信、上海联通、广州移动 IPv4 测试端点。可在 Server 的 `network_test_return_targets` 用 `telecom`、`unicom`、`mobile` 指定自有测试域名或公网 IPv4。Linux 回程使用 `mtr` 或 `traceroute`，Windows 使用 `tracert`。界面按 ASN 标记可观测线路，证据不足时显示待确认。
 
-「在线 Ping」默认测三网去程，也可勾选同时测回程。两个方向分别报告各自测得的 RTT 和丢包。
+「网络监控」展示自动采集的三网去程 Ping 历史，包括平均延迟和丢包率。
 
 ## Clash/Mihomo 与新版 REALITY
 

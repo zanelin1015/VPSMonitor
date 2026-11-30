@@ -30,7 +30,6 @@ type Options = Pick<ReturnType<typeof useAdminSession>, 'loadSession' | 'adminUs
     | 'setOverview'
     | 'setManagedConfig'
     | 'setAgentLogs'
-    | 'setConfigAudits'
     | 'loadOverview'
     | 'loadXUIActions'
     | 'loadAgentLogs'
@@ -97,7 +96,6 @@ export function useAdminLifecycle(options: Options) {
     setManagedConfig,
     setTelegramBots,
     setAgentLogs,
-    setConfigAudits,
     loadOverview,
     loadXUIActions,
     loadAgentLogs,
@@ -226,7 +224,6 @@ export function useAdminLifecycle(options: Options) {
     setManagedConfig(null)
     setTelegramBots([])
     setAgentLogs(null)
-    setConfigAudits([])
   }
 
   useEffect(() => {

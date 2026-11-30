@@ -1,14 +1,14 @@
 import { buildCertificateDomainOptions, normalizeNetworkPolicyRules, defaultNetworkPolicyRuleName, shouldUsePortAsNetworkPolicyName, bestAgentAddress, realmForwardAddressOptions, realmForwardTargetPortOptions } from '../lib/managedConfigHelpers'
 import { useId, useState } from 'react'
-import { Alert, Button, Card, Col, Collapse, Empty, Input, InputNumber, List, Row, Select, Space, Spin, Switch, Typography } from 'antd'
+import { Alert, Button, Card, Col, Collapse, Empty, Input, InputNumber, Row, Select, Space, Spin, Switch, Typography } from 'antd'
 import { SaveOutlined } from '@ant-design/icons'
 
-import type { AgentEntryConfig, AgentListItem, ConfigAuditLog, ManagedAgentConfig, NetworkPortPolicyRule, RealmForwardRule, VPSRenewalConfig, XUIConfig, XUILocalCertificate, XUINodeView } from '../types'
+import type { AgentEntryConfig, AgentListItem, ManagedAgentConfig, NetworkPortPolicyRule, RealmForwardRule, VPSRenewalConfig, XUIConfig, XUILocalCertificate, XUINodeView } from '../types'
 import { DEFAULT_COST_CURRENCY, type CurrencyCode } from '../lib/currency'
 import { bytesToGB, gbToBytes } from '../lib/traffic'
 import type { ConfigSectionKey } from '../lib/appHelpers'
 import { AdminHelpHint } from './AdminHelpHint'
-import { formatDateTime, formatRenewalHint, summarizeConfigAudit } from '../lib/appHelpers'
+import { formatRenewalHint } from '../lib/appHelpers'
 import { EntryConnectionSection } from './EntryConnectionSection'
 import { HAProxyConfigSection } from './HAProxyConfigSection'
 import { NetworkPolicyConfigSection } from './ManagedConfigNetworkSection'
@@ -17,7 +17,7 @@ import { useRealmTargetOverviews } from '../hooks/useRealmTargetOverviews'
 
 const { Text, Title } = Typography
 
-export type ConfigPanelSection = 'all' | 'basic' | 'xui' | 'nat' | 'network' | 'realm' | 'haproxy' | 'audit'
+export type ConfigPanelSection = 'all' | 'basic' | 'xui' | 'nat' | 'network' | 'realm' | 'haproxy'
 
 export interface ConfigPanelProps {
   selectedAgent?: AgentListItem
@@ -45,8 +45,6 @@ export interface ConfigPanelProps {
   onXUIChange: (patch: Partial<XUIConfig>) => void
   onCopyRealmConfig?: (targetAgentID: string) => void
   realmCopyLoading?: boolean
-  configAudits: ConfigAuditLog[]
-  configAuditsLoading: boolean
   currencyOptions: CurrencyCode[]
   section?: ConfigPanelSection
 }
@@ -78,8 +76,6 @@ export function ManagedConfigPanel(props: ConfigPanelProps) {
     onXUIChange,
     onCopyRealmConfig,
     realmCopyLoading = false,
-    configAudits,
-    configAuditsLoading,
     currencyOptions,
     section = 'all',
   } = props
@@ -245,7 +241,6 @@ export function ManagedConfigPanel(props: ConfigPanelProps) {
     </Button>
   )
 
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16, width: '100%' }}>
       {configError ? (
@@ -323,8 +318,6 @@ export function ManagedConfigPanel(props: ConfigPanelProps) {
           </Col>
         </Row>
       </Card>
-
-
 
       <Card className="config-section-card" bordered={false} style={hiddenSectionStyle('basic')}>
         <div className="section-title-row">
@@ -636,29 +629,6 @@ export function ManagedConfigPanel(props: ConfigPanelProps) {
         })}
         onSave={() => onSave('entry')}
       />
-
-      <Card className="config-section-card" bordered={false} style={hiddenSectionStyle('audit')}>
-        <Title level={4}>配置修改记录</Title>
-        <Spin spinning={configAuditsLoading}>
-          {configAudits.length ? (
-            <List
-              dataSource={configAudits}
-              renderItem={(item) => (
-                <List.Item>
-                  <div>
-                    <Text strong>{item.actor || 'system'}</Text>
-                    <div className="muted-line">
-                      {formatDateTime(item.created_at)} · {summarizeConfigAudit(item)}
-                    </div>
-                  </div>
-                </List.Item>
-              )}
-            />
-          ) : (
-            <Empty description="暂无配置修改记录" />
-          )}
-        </Spin>
-      </Card>
 
     </div>
   )

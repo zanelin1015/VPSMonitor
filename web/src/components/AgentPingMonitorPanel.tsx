@@ -3,18 +3,18 @@ import { Alert, Button, Card, Empty, Input, Segmented, Space, Table, Typography 
 import { ReloadOutlined } from '@ant-design/icons'
 import type { ColumnsType } from 'antd/es/table'
 import { fetchJSON } from '../lib/api'
+import { formatProbeName, type NetworkCarrier } from '../lib/networkProbe'
 import { listPagination } from '../lib/pagination'
 import { PingHistoryChart, type PingHistoryMetric, type PingPoint } from './PingHistoryChart'
 
 const { Text } = Typography
 const minuteMS = 60_000
-const carrierNames = { telecom: '电信', unicom: '联通', mobile: '移动' }
 const sampleTime = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'short', timeStyle: 'medium' })
 const ranges = [{ label: '近 1 小时', value: '1h' }, { label: '近 24 小时', value: '24h' }, { label: '近 7 天', value: '7d' }, { label: '按日期', value: 'date' }] as const
 type Range = typeof ranges[number]['value']
 
 interface PingResult {
-  carrier: keyof typeof carrierNames
+  carrier: NetworkCarrier
   city?: string
   source_asn?: number
   target?: string
@@ -25,8 +25,6 @@ interface PingResult {
 interface PingHistory {
   target: string
   ix_relay: boolean
-  from: string
-  to: string
   samples: { collected_at: string; target: string; results: PingResult[] }[]
 }
 
@@ -37,7 +35,7 @@ interface PingRow extends PingResult {
 
 const columns: ColumnsType<PingRow> = [
   { title: '采样时间（北京时间）', dataIndex: 'collectedAt', width: 182, render: (value: string) => sampleTime.format(new Date(value)) },
-  { title: '探针', key: 'probe', width: 180, render: (_, row) => <>{row.city ? row.city + ' · ' : ''}{carrierNames[row.carrier]}{row.source_asn ? <Text type="secondary"> · AS{row.source_asn}</Text> : null}</> },
+  { title: '探针', key: 'probe', width: 180, render: (_, row) => <>{formatProbeName(row.carrier, row.city)}{row.source_asn ? <Text type="secondary"> · AS{row.source_asn}</Text> : null}</> },
   { title: '目标', key: 'target', width: 180, render: (_, row) => <>{row.sampleTarget}{row.target && row.target !== row.sampleTarget ? <div><Text type="secondary">{row.target}</Text></div> : null}</> },
   { title: '平均延迟', key: 'rtt', width: 105, render: (_, row) => row.stats?.average_ms == null ? '—' : row.stats.average_ms.toFixed(1) + ' ms' },
   { title: '丢包率', key: 'loss', width: 95, render: (_, row) => row.stats == null ? '—' : row.stats.loss.toFixed(0) + '%' },
@@ -96,8 +94,8 @@ export function AgentPingMonitorPanel({ agentID, active }: { agentID: string; ac
       const time = Math.floor(Date.parse(sample.collected_at) / minuteMS) * minuteMS
       for (const result of sample.results) {
         rows.push({ ...result, collectedAt: sample.collected_at, sampleTarget: sample.target })
-        if (!result.city) continue
-        const name = result.city + ' · ' + carrierNames[result.carrier]
+        if (!result.city && !result.stats) continue
+        const name = formatProbeName(result.carrier, result.city)
         const points = seriesByName.get(name) ?? []
         if (!seriesByName.has(name)) seriesByName.set(name, points)
         points.push({ time, latency: result.stats?.average_ms ?? null, loss: result.stats?.loss ?? null })
@@ -120,7 +118,7 @@ export function AgentPingMonitorPanel({ agentID, active }: { agentID: string; ac
         {range === 'date' && <Input aria-label="历史日期（北京时间）" type="date" value={date} max={beijingToday()} onChange={event => { if (event.target.value) setDate(event.target.value) }} />}
         <Segmented<PingHistoryMetric> aria-label="图表指标" options={[{ label: '平均延迟', value: 'latency' }, { label: '丢包率', value: 'loss' }]} value={metric} onChange={setMetric} />
       </Space>
-      {view && series.length > 0 ? <PingHistoryChart series={series} metric={metric} from={Date.parse(view.from)} to={Date.parse(view.to)} /> :
+      {view && series.length > 0 ? <PingHistoryChart series={series} metric={metric} /> :
         !loading && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="这个时间段暂无可绘制数据" />}
       <Table columns={columns} dataSource={rows} loading={loading && !view} pagination={listPagination} size="small" scroll={{ x: 880 }}
         rowKey={row => row.collectedAt + '/' + row.carrier} locale={{ emptyText: '暂无拨测记录' }} />

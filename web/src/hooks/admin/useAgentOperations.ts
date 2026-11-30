@@ -26,7 +26,6 @@ interface Options {
   topologyVisible: boolean
   loadTopology: (options?: LoadOptions) => Promise<void>
   setConfigError: Dispatch<SetStateAction<string>>
-  loadConfigAudits: (agentID?: string, options?: LoadOptions) => Promise<void>
 }
 
 export function useAgentOperations({
@@ -47,7 +46,6 @@ export function useAgentOperations({
   topologyVisible,
   loadTopology,
   setConfigError,
-  loadConfigAudits,
 }: Options) {
   const [agentRefreshLoading, setAgentRefreshLoading] = useState(false)
 
@@ -183,7 +181,6 @@ export function useAgentOperations({
       await loadAgents()
       if (targetAgentID === selectedAgentId) {
         await loadManagedConfig(targetAgentID, { silent: true })
-        await loadConfigAudits(targetAgentID, { silent: true })
       }
     } catch (error) {
       if (isUnauthorized(error)) {

@@ -21,7 +21,6 @@ import type {
   AdminUser,
   AgentLogsResponse,
   AreaAgentTagsResponse,
-  ConfigAuditLog,
   DashboardAgentView,
   ManagedAgentConfig,
   TagSettingsResponse,
@@ -112,10 +111,6 @@ export function useAgentDetailData({
 
   const [configError, setConfigError] = useState('')
 
-  const [configAudits, setConfigAudits] = useState<ConfigAuditLog[]>([])
-
-  const [configAuditsLoading, setConfigAuditsLoading] = useState(false)
-
   const [xuiActions, setXUIActions] = useState<XUIAction[]>([])
 
   const [xuiActionsLoading, setXUIActionsLoading] = useState(false)
@@ -148,7 +143,6 @@ export function useAgentDetailData({
       setXUIActions([])
       setAgentLogs(null)
       setAgentLogsError('')
-      setConfigAudits([])
       return
     }
 
@@ -164,7 +158,6 @@ export function useAgentDetailData({
       setXUIActions([])
       setAgentLogs(null)
       setAgentLogsError('')
-      setConfigAudits([])
       const pendingSearch = pendingClientSearchRef.current
       setClientSearch(pendingSearch?.agentID === selectedAgentId ? pendingSearch.query : '')
       pendingClientSearchRef.current = null
@@ -177,7 +170,6 @@ export function useAgentDetailData({
     void loadManagedConfig(selectedAgentId)
     void loadXUIActions(selectedAgentId)
     void loadAgentLogs(selectedAgentId)
-    void loadConfigAudits(selectedAgentId)
   }, [selectedAgentId, reloadToken, adminUser])
 
   async function loadOverview(agentID: string, options: LoadOptions = {}) {
@@ -334,36 +326,6 @@ export function useAgentDetailData({
     }
   }
 
-  async function loadConfigAudits(agentID = selectedAgentId, options: LoadOptions = {}) {
-    if (!agentID) {
-      setConfigAudits([])
-      return
-    }
-    const silent = Boolean(options.silent)
-    if (!silent) {
-      setConfigAuditsLoading(true)
-    }
-    try {
-      const data = await fetchJSON<ConfigAuditLog[]>(
-        `/api/v1/admin/audit?agent_id=${encodeURIComponent(agentID)}&limit=8`,
-      )
-      if (!isCurrentAgentRequest(agentID)) {
-        return
-      }
-      setConfigAudits(Array.isArray(data) ? data : [])
-    } catch (error) {
-      if (isUnauthorized(error)) {
-        setAdminUser(null)
-      } else if (!silent && isCurrentAgentRequest(agentID)) {
-        message.error(error instanceof Error ? error.message : '加载配置修改记录失败')
-      }
-    } finally {
-      if (!silent && isCurrentAgentRequest(agentID)) {
-        setConfigAuditsLoading(false)
-      }
-    }
-  }
-
   async function loadTagSettings() {
     try {
       const data = await fetchJSON<TagSettingsResponse>('/api/v1/admin/tags')
@@ -500,7 +462,6 @@ export function useAgentDetailData({
         message.success(`${configSectionLabel(section)}已保存，已通过 WS 通知 Client 立即生效；离线时下次轮询生效`)
       }
       await loadAgents()
-      await loadConfigAudits(selectedAgentId, { silent: true })
     } catch (error) {
       if (isUnauthorized(error)) {
         setAdminUser(null)
@@ -575,10 +536,6 @@ export function useAgentDetailData({
     setConfigSavingSection,
     configError,
     setConfigError,
-    configAudits,
-    setConfigAudits,
-    configAuditsLoading,
-    setConfigAuditsLoading,
     xuiActions,
     setXUIActions,
     xuiActionsLoading,
@@ -595,7 +552,6 @@ export function useAgentDetailData({
     loadManagedConfig,
     loadXUIActions,
     loadAgentLogs,
-    loadConfigAudits,
     loadTagSettings,
     saveTagOptions,
     saveAreaAgentTags,

@@ -979,15 +979,6 @@ export interface TelegramBot {
   updated_at: string
 }
 
-export interface ConfigAuditLog {
-  id: number
-  agent_id: string
-  actor: string
-  before?: unknown
-  after?: unknown
-  created_at: string
-}
-
 export interface XUIRouteTrace {
   match_scope: string
   rule_index?: number
