@@ -424,6 +424,7 @@ func (s *SQLiteStore) DeleteAgent(agentID string) error {
 
 	tables := []string{
 		"agent_network_tests",
+		"agent_ping_samples",
 		"network_interface_daily",
 		"network_interface_counters",
 		"network_interface_observations",

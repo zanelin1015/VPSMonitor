@@ -43,6 +43,7 @@ type App struct {
 	haProxySignature       string
 	accessLogState         accessLogTailState
 	capabilities           model.AgentCapabilities
+	pingMonitor            pingMonitor
 }
 
 const maxServerAPIResponseBytes = 16 << 20
@@ -96,6 +97,10 @@ func (a *App) runOnceWithConfig(ctx context.Context, effectiveConfig model.Manag
 	defer a.operationMu.Unlock()
 
 	effectiveConfig = normalizeManagedConfig(effectiveConfig, a.config.AgentID, a.config.AgentName)
+	ixRelay := effectiveConfig.IsIXRelay()
+	if ixRelay {
+		a.pingMonitor.setTarget("")
+	}
 	effectiveConfig = enforceExclusiveForwardingMode(effectiveConfig)
 	effectiveConfig.Entry = mergeLocalRealmConfigIntoEntry(effectiveConfig.Entry)
 	a.applyNetworkPolicyIfNeeded(ctx, effectiveConfig.Entry.NetworkPolicy)
@@ -103,9 +108,15 @@ func (a *App) runOnceWithConfig(ctx context.Context, effectiveConfig model.Manag
 	a.applyHAProxyIfNeeded(ctx, effectiveConfig.Entry.HAProxy)
 	a.executePendingXUIActions(ctx, effectiveConfig)
 	snapshot := a.collect(ctx, effectiveConfig)
-	if err := a.pushSnapshot(ctx, snapshot); err != nil {
+	snapshot.PingSamples = a.pingMonitor.pendingSamples()
+	reply, err := a.pushSnapshot(ctx, snapshot)
+	if err != nil {
 		return err
 	}
+	if !ixRelay {
+		a.pingMonitor.setTarget(reply.PingMonitorIP)
+	}
+	a.pingMonitor.acknowledge(snapshot.PingSamples)
 	a.collectAndPushAccessLogs(ctx, effectiveConfig.XUI)
 	return nil
 }
@@ -688,28 +699,33 @@ func (a *App) fetchManagedConfig(ctx context.Context) (model.ManagedAgentConfig,
 	return normalizeManagedConfig(cfg, a.config.AgentID, a.config.AgentName), nil
 }
 
-func (a *App) pushSnapshot(ctx context.Context, snapshot model.AgentSnapshot) error {
+func (a *App) pushSnapshot(ctx context.Context, snapshot model.AgentSnapshot) (model.AgentHeartbeatResponse, error) {
+	var reply model.AgentHeartbeatResponse
 	body, err := json.Marshal(snapshot)
 	if err != nil {
-		return fmt.Errorf("marshal snapshot: %w", err)
+		return reply, fmt.Errorf("marshal snapshot: %w", err)
 	}
 	url := strings.TrimRight(a.config.ServerURL, "/") + "/api/v1/agents/" + a.config.AgentID + "/heartbeat"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
-		return fmt.Errorf("build heartbeat request: %w", err)
+		return reply, fmt.Errorf("build heartbeat request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Agent-Token", firstNonEmpty(a.currentAgentToken(), a.config.AgentToken))
 
 	resp, err := a.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("send heartbeat: %w", err)
+		return reply, fmt.Errorf("send heartbeat: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		return fmt.Errorf("heartbeat rejected with status %d", resp.StatusCode)
+		return reply, fmt.Errorf("heartbeat rejected with status %d", resp.StatusCode)
 	}
-	return nil
+	// Older servers and local integrations may return no heartbeat metadata.
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(&reply); err != nil {
+		reply = model.AgentHeartbeatResponse{}
+	}
+	return reply, nil
 }
 
 func (a *App) fetchPendingXUIActions(ctx context.Context) ([]model.XUIAction, error) {

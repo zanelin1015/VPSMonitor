@@ -14,6 +14,7 @@ import (
 
 	"bridge-core/internal/config"
 	"bridge-core/internal/model"
+	"bridge-core/internal/networktest"
 	"bridge-core/internal/store"
 )
 
@@ -84,9 +85,9 @@ func TestAgentNetworkTestsStoreBothDirectionsAndIndependentPing(t *testing.T) {
 			body = `[{"location":{"country":"CN","city":"Shanghai","asn":4134}},{"location":{"country":"CN","city":"Wuhan","asn":4837}},{"location":{"country":"CN","city":"Guangzhou","asn":56040}}]`
 		case "/v1/measurements":
 			var request struct {
-				Type      string                       `json:"type"`
-				Target    string                       `json:"target"`
-				Locations []globalpingNetworkSelection `json:"locations"`
+				Type      string                  `json:"type"`
+				Target    string                  `json:"target"`
+				Locations []networktest.Selection `json:"locations"`
 			}
 			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 				return nil, err
@@ -133,6 +134,25 @@ func TestAgentNetworkTestsStoreBothDirectionsAndIndependentPing(t *testing.T) {
 			}
 		}
 		t.Fatal("network test did not complete")
+	}
+
+	completedAt := time.Now().UTC()
+	if err := db.SaveAgentNetworkTest(agentID, "route", model.AgentNetworkTest{
+		Target: "1.1.1.1", StartedAt: completedAt.Add(-time.Minute), CompletedAt: &completedAt, IncludeReturn: true,
+		Results: []model.AgentNetworkTestPath{{
+			Carrier: "telecom", Direction: "return", Target: "101.94.166.1", RouteType: "unknown",
+			Hops: []model.AgentNetworkTestHop{
+				{}, {IP: "218.30.48.49", ASN: 4134}, {IP: "59.43.189.37"}, {IP: "59.43.39.177"},
+				{IP: "59.43.159.97"}, {IP: "101.95.42.94", ASN: 4812}, {IP: "101.94.166.1"},
+			},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	saved := request(http.MethodGet, "route", http.StatusOK).Run
+	if saved == nil || len(saved.Results) != 1 || saved.Results[0].RouteType != "optimized" ||
+		!slices.Equal(saved.Results[0].Lines, []string{"CN2"}) || saved.Results[0].Hops[2].ASN != 4809 {
+		t.Fatalf("existing CN2 trace was not reclassified: %+v", saved)
 	}
 
 	started := request(http.MethodPost, "route", http.StatusAccepted)

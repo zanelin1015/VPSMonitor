@@ -6,6 +6,7 @@ import (
 )
 
 type AgentSnapshot struct {
+	PingSamples        []AgentPingSample          `json:"ping_samples,omitempty"`
 	NetworkInterfaces  *NetworkInterfacesSnapshot `json:"network_interfaces,omitempty"`
 	Capabilities       AgentCapabilities          `json:"capabilities,omitempty"`
 	AgentID            string                     `json:"agent_id"`
@@ -22,6 +23,11 @@ type AgentSnapshot struct {
 	HAProxy            *HAProxySnapshot           `json:"haproxy,omitempty"`
 	NetworkPolicy      *NetworkPolicySnapshot     `json:"network_policy,omitempty"`
 	Logs               []AgentLogEntry            `json:"logs,omitempty"`
+}
+
+type AgentHeartbeatResponse struct {
+	Status        string `json:"status"`
+	PingMonitorIP string `json:"ping_monitor_ip,omitempty"`
 }
 
 type AgentLogEntry struct {

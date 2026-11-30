@@ -54,6 +54,14 @@ try {
   assert.equal(state.page, 'assets')
   assert.equal(state.agentId, 'test')
   assert.equal(route.buildAdminRouteURL(state), '/zanelin/monitor?page=assets&agent=test')
+  window.location.search = '?page=assets&tag=DMIT&tag=West%2CEast&health=warning&health=offline&health=all&health=warning'
+  const filtered = route.parseAdminRouteState(true)
+  assert.deepEqual(filtered.tags, ['DMIT', 'West,East'])
+  assert.deepEqual(filtered.healthFilters, ['warning', 'offline'])
+  assert.equal(route.buildAdminRouteURL(filtered), '/zanelin/monitor?page=assets&tag=DMIT&tag=West%2CEast&health=warning&health=offline')
+  assert.equal(route.buildAdminRouteURL({ ...filtered, topology: true }), '/zanelin/monitor?page=topology&tag=DMIT')
+  window.location.search = '?page=assets&tag=DMIT&health=warning'
+  assert.equal(route.buildAdminRouteURL(route.parseAdminRouteState(true)), '/zanelin/monitor?page=assets&tag=DMIT&health=warning')
   window.location = {
     pathname: '/zanelin/monitor',
     origin: 'https://monitor.appleaccount.top',

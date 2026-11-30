@@ -137,6 +137,10 @@
   flex: 1 1 240px;
   max-width: 440px;
 }
+.admin-assets-filters > .ant-select {
+  width: 160px;
+  max-width: 100%;
+}
 .admin-assets-name {
   display: grid;
   gap: 4px;

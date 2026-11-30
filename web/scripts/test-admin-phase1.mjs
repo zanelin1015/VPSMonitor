@@ -128,19 +128,14 @@ try {
     agents: [agent],
     loading: false,
     error: '',
-    selectedTag: '',
-    healthFilter: 'all',
-    selectedAgentId: '',
+    selectedTags: [],
+    healthFilters: [],
     tagFilterOptions: [],
-    viewMode: 'list',
-    panelExpanded: false,
-    topologyVisible: false,
     searchText: '',
-    onToggleViewMode() {},
-    onToggleTopology() {},
+    searchQuery: '',
     onRefresh() {},
-    onSelectTag() {},
-    onHealthFilterChange() {},
+    onSelectedTagsChange() {},
+    onHealthFiltersChange() {},
     onSelectAgent() {},
     onSearchTextChange() {},
   }
@@ -150,6 +145,8 @@ try {
   assert.match(full, /香港示例 Client/)
   assert.match(full, /搜索 Client/)
   assert.match(full, /健康状态/)
+  assert.equal(full.match(/class="ant-select[^"]*\bant-select-multiple\b[^"]*"/g)?.length, 4)
+  assert.match(full, /全部国家／地区/)
   assert.match(full, /CPU/)
   assert.match(full, /硬盘/)
   assert.match(full, /费用/)
@@ -157,6 +154,31 @@ try {
   assert.match(full, /class="country-flag"/)
   assert.match(full, /aria-label="admin-only-location"/)
   assert.match(full, /查看详情/)
+  const { filterAssetAgents } = await vite.ssrLoadModule('/src/lib/agentList.ts')
+  const offlineUS = {
+    ...agent,
+    agent_id: 'sample-us',
+    tags: ['另一个标签'],
+    reported_at: '',
+    last_seen_at: '',
+    geo: { country_code: 'US' },
+    entry: { classification: { purposes: ['datacenter_exit'] } },
+  }
+  const assetFilters = {
+    health: ['warning', 'offline'],
+    tags: ['演示', '另一个标签'],
+    purposes: ['unclassified', 'datacenter_exit'],
+    countries: ['HK', 'US'],
+    search: '',
+  }
+  const examples = [agent, offlineUS]
+  assert.deepEqual(filterAssetAgents(examples, assetFilters), examples)
+  assert.deepEqual(filterAssetAgents(examples, { ...assetFilters, health: ['warning'] }), [agent])
+  assert.deepEqual(filterAssetAgents(examples, { ...assetFilters, tags: ['另一个标签'] }), [offlineUS])
+  assert.deepEqual(filterAssetAgents(examples, { ...assetFilters, purposes: ['unclassified'] }), [agent])
+  assert.deepEqual(filterAssetAgents(examples, { ...assetFilters, countries: ['US'] }), [offlineUS])
+  assert.deepEqual(filterAssetAgents(examples, { ...assetFilters, countries: ['US'], tags: ['演示'] }), [])
+  assert.deepEqual(filterAssetAgents(examples, { ...assetFilters, search: 'sample-us' }), [offlineUS])
   globalThis.window = {
     localStorage: {
       getItem: (key) => key === 'vpsmonitor.assets.columns.preview.admin' ? JSON.stringify({

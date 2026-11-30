@@ -17,6 +17,22 @@ import (
 // has no route for the hop IP. See https://rdap.apnic.net/ip/162.219.85.6.
 var unicomInternationalInterfaces = netip.MustParsePrefix("162.219.85.0/24")
 
+// APNIC registers this range as the China Telecom CN2 backbone (CN2-BB).
+// RIPE RIS may have no route for these interface addresses.
+// See https://rdap.apnic.net/ip/59.43.189.37.
+var telecomCN2Interfaces = netip.MustParsePrefix("59.43.0.0/16")
+
+func networkTestRegisteredInterfaceASN(ip netip.Addr) int {
+	switch {
+	case telecomCN2Interfaces.Contains(ip):
+		return 4809
+	case unicomInternationalInterfaces.Contains(ip):
+		return 10099
+	default:
+		return 0
+	}
+}
+
 func enrichNetworkTestRoutes(ctx context.Context, paths []model.AgentNetworkTestPath) {
 	ctx, cancel := context.WithTimeout(ctx, 12*time.Second)
 	defer cancel()
@@ -30,8 +46,8 @@ func enrichNetworkTestRoutes(ctx context.Context, paths []model.AgentNetworkTest
 				continue
 			}
 			ip = ip.Unmap()
-			if unicomInternationalInterfaces.Contains(ip) {
-				hop.ASN = 10099
+			if asn := networkTestRegisteredInterfaceASN(ip); asn > 0 {
+				hop.ASN = asn
 				continue
 			}
 			missing[ip] = append(missing[ip], hop)
@@ -84,7 +100,8 @@ func classifyNetworkTestPath(path *model.AgentNetworkTestPath) {
 	path.Lines = nil
 	observed := make([]int, 0, len(path.Hops))
 	reached, incomplete := false, false
-	for _, hop := range path.Hops {
+	for i := range path.Hops {
+		hop := &path.Hops[i]
 		addr, err := netip.ParseAddr(hop.IP)
 		if err != nil {
 			incomplete = true
@@ -97,6 +114,9 @@ func classifyNetworkTestPath(path *model.AgentNetworkTestPath) {
 		}
 		if !networkTestPublicIP(addr) {
 			continue
+		}
+		if hop.ASN <= 0 {
+			hop.ASN = networkTestRegisteredInterfaceASN(addr)
 		}
 		if hop.ASN <= 0 {
 			incomplete = true

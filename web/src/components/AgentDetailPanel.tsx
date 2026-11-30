@@ -11,6 +11,7 @@ import type { AgentLogsResponse, XUIAction, XUIClientView, XUINodeView } from '.
 import { listPagination } from '../lib/pagination';
 import { AgentCertificatesPanel } from './AgentCertificatesPanel';
 import { AgentNetworkTestTools } from './AgentNetworkTestTools';
+import { AgentPingMonitorPanel } from './AgentPingMonitorPanel';
 import { AdminHelpHint } from './AdminHelpHint';
 import { formatBytes, formatSpeed } from '../lib/traffic';
 import { actionKindLabel, actionStatusColor, actionStatusLabel, billingKeyForClient, findClientBilling, formatDateTime, mergeTagOptions, shortJSON } from '../lib/appHelpers';
@@ -728,6 +729,7 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
   const detailTabs: TabsProps['items'] = [
     overviewTab,
     ...(canManageConfig ? [{ key: 'network-interface-traffic', label: '网卡流量', children: <NetworkInterfaceTrafficPanel key={selectedAgentId} agentID={selectedAgentId} /> }] : []),
+    ...(canManageConfig ? [{ key: 'ping-monitor', label: '网络监控', children: <AgentPingMonitorPanel key={selectedAgentId} agentID={selectedAgentId} active={activeTabKey === 'ping-monitor'} /> }] : []),
     ...xuiTabs,
     ...realmTabs,
     ...haProxyTabs,

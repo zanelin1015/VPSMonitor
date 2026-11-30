@@ -3,29 +3,14 @@ package server
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"log"
-	"net"
 	"net/http"
 	"net/netip"
-	"strings"
 	"time"
 
 	"bridge-core/internal/model"
+	"bridge-core/internal/networktest"
 )
-
-type networkTestCarrier struct {
-	name         string
-	asns         []int
-	cities       []string
-	returnTarget string
-}
-
-var networkTestCarriers = []networkTestCarrier{
-	{"telecom", []int{4134, 4811, 4812, 58466, 141679}, []string{"Shanghai", "Guangzhou"}, "ipv4.sha-4134.endpoint.nxtrace.org"},
-	{"unicom", []int{4837, 17621, 17622, 17623, 4808, 17816}, []string{"Shanghai", "Wuhan"}, "ipv4.sha-4837.endpoint.nxtrace.org"},
-	{"mobile", []int{9808, 56040, 56041, 56045, 56046, 56048, 24445}, []string{"Guangzhou", "Wuhan"}, "ipv4.can-9808.endpoint.nxtrace.org"},
-}
 
 type networkTestKey struct {
 	agentID string
@@ -68,6 +53,11 @@ func (a *App) handleAgentNetworkTest(w http.ResponseWriter, r *http.Request, age
 		}
 		if run != nil && run.Target != target {
 			run = nil
+		}
+		if run != nil && kind == "route" {
+			for i := range run.Results {
+				classifyNetworkTestPath(&run.Results[i])
+			}
 		}
 		writeJSON(w, http.StatusOK, networkTestView{target, run})
 	case http.MethodPost:
@@ -131,78 +121,9 @@ func agentNetworkTestTarget(agent model.AgentRecord, summary model.VPSSummary) s
 	return ""
 }
 
-func normalizeNetworkTestHost(value string) string {
-	value = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(value), "."))
-	if ip, err := netip.ParseAddr(strings.Trim(value, "[]")); err == nil {
-		if networkTestPublicIP(ip) {
-			return ip.Unmap().String()
-		}
-		return ""
-	}
-	if !strings.Contains(value, ".") || !model.ValidEntryHost(value) {
-		return ""
-	}
-	return value
-}
+func normalizeNetworkTestHost(value string) string { return networktest.NormalizeHost(value) }
 
-var networkTestReserved = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"),
-	netip.MustParsePrefix("100.64.0.0/10"),
-	netip.MustParsePrefix("192.0.0.0/24"),
-	netip.MustParsePrefix("192.0.2.0/24"),
-	netip.MustParsePrefix("198.18.0.0/15"),
-	netip.MustParsePrefix("198.51.100.0/24"),
-	netip.MustParsePrefix("203.0.113.0/24"),
-	netip.MustParsePrefix("240.0.0.0/4"),
-	netip.MustParsePrefix("2001:db8::/32"),
-}
-
-func networkTestPublicIP(ip netip.Addr) bool {
-	ip = ip.Unmap()
-	if !ip.IsGlobalUnicast() || ip.IsPrivate() || ip.Zone() != "" {
-		return false
-	}
-	for _, prefix := range networkTestReserved {
-		if prefix.Contains(ip) {
-			return false
-		}
-	}
-	return true
-}
-
-func resolveNetworkTestIP(ctx context.Context, target, family string) (netip.Addr, error) {
-	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
-	defer cancel()
-	for _, network := range []string{"ip4", "ip6"} {
-		if family != "" && network != family {
-			continue
-		}
-		ips, _ := net.DefaultResolver.LookupNetIP(ctx, network, target)
-		for _, ip := range ips {
-			if networkTestPublicIP(ip) {
-				return ip.Unmap(), nil
-			}
-		}
-	}
-	return netip.Addr{}, fmt.Errorf("没有解析到有效的公网 IP")
-}
-
-func networkTestRows(direction string) []model.AgentNetworkTestPath {
-	rows := make([]model.AgentNetworkTestPath, len(networkTestCarriers))
-	for i, carrier := range networkTestCarriers {
-		rows[i] = model.AgentNetworkTestPath{Carrier: carrier.name, Direction: direction}
-	}
-	return rows
-}
-
-func networkTestRowsError(rows []model.AgentNetworkTestPath, message string) []model.AgentNetworkTestPath {
-	for i := range rows {
-		if rows[i].Error == "" {
-			rows[i].Error = message
-		}
-	}
-	return rows
-}
+func networkTestPublicIP(ip netip.Addr) bool { return networktest.PublicIP(ip) }
 
 func (a *App) runAgentNetworkTest(key networkTestKey, actor model.XUIActionActor, osName string, run model.AgentNetworkTest) {
 	defer a.networkTestJobs.Delete(key)

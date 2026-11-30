@@ -1,4 +1,4 @@
-import { normalizeAgentHealthFilter, type AgentHealthFilter } from './agentHealth'
+import { normalizeAgentHealthFilter, type AgentHealthCategory } from './agentHealth'
 import { adminEntryPath, appPathname } from './appBasePath'
 
 export type AdminPageKey =
@@ -18,8 +18,8 @@ export interface AdminRouteState {
   topology: boolean
   agentId: string
   tabKey: string
-  tag: string
-  healthFilter: AgentHealthFilter
+  tags: string[]
+  healthFilters: AgentHealthCategory[]
   outboundTag: string
   ruleIndex: number | null
   nodeAnchor: string
@@ -51,13 +51,18 @@ export function parseAdminRouteState(
   }
 
   const ruleParam = Number(params.get('rule') || '')
+  const assetFilters = page === 'assets' && !topology
+  const tags = [...new Set(params.getAll('tag').filter(Boolean))]
+  const healthFilters = [...new Set(params.getAll('health')
+    .map(normalizeAgentHealthFilter)
+    .filter(filter => filter !== 'all'))]
   return {
     page,
     topology,
     agentId: params.get('agent') || agentFromAdminPath(path),
     tabKey: params.get('tab') || 'overview',
-    tag: params.get('tag') || '',
-    healthFilter: normalizeAgentHealthFilter(params.get('health')),
+    tags: assetFilters ? tags : tags.slice(0, 1),
+    healthFilters: assetFilters ? healthFilters : [],
     outboundTag: params.get('outbound') || '',
     ruleIndex: Number.isInteger(ruleParam) && ruleParam > 0 ? ruleParam : null,
     nodeAnchor: params.get('node') || '',
@@ -72,8 +77,9 @@ export function buildAdminRouteURL(route: AdminRouteState): string {
   } else if (route.page !== 'dashboard') {
     params.set('page', route.page)
   }
-  if (route.tag) {
-    params.set('tag', route.tag)
+  const tags = route.page === 'assets' && !route.topology ? route.tags : route.tags.slice(0, 1)
+  for (const tag of tags) {
+    params.append('tag', tag)
   }
   if (route.topology) {
     if (route.agentId) {
@@ -83,8 +89,8 @@ export function buildAdminRouteURL(route: AdminRouteState): string {
       params.set('q', route.topologySearch.trim())
     }
   } else if (route.page === 'assets') {
-    if (route.healthFilter !== 'all') {
-      params.set('health', route.healthFilter)
+    for (const filter of route.healthFilters) {
+      params.append('health', filter)
     }
     if (route.agentId) {
       params.set('agent', route.agentId)

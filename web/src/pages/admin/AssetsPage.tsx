@@ -17,16 +17,16 @@ import {
   theme,
 } from 'antd'
 import { useEffect, useMemo, useState } from 'react'
-import type { AgentListProps } from '../../lib/agentList'
+import { filterAssetAgents, type AgentListProps } from '../../lib/agentList'
 import { CountryFlag } from '../../components/CountryFlag'
 import { AgentClassificationModal } from '../../components/AgentClassificationModal'
 import { AgentTagManager } from '../../components/AgentTagManager'
 import { useListPagination } from '../../hooks/useListPagination'
 import { listPagination } from '../../lib/pagination'
-import { agentHealthCategory, agentHealthFilterLabel } from '../../lib/agentHealth'
+import { agentHealthCategory, agentHealthFilterLabel, type AgentHealthCategory } from '../../lib/agentHealth'
 import { agentCountryCode, calculateRenewalStatus, formatAgentLocation, formatLocalDate } from '../../lib/appHelpers'
 import { normalizeCurrencyCode } from '../../lib/currency'
-import { classificationCountry, classificationCountryLabel, purposeGroups, purposeLabels } from '../../lib/agentClassification'
+import { classificationCountryCodes, classificationCountryLabel, purposeGroups, purposeLabels } from '../../lib/agentClassification'
 import {
   calculateDiskPercent,
   calculateMemoryPercent,
@@ -36,15 +36,25 @@ import {
 } from '../../lib/traffic'
 import type { DashboardAgentView, VPSRenewalConfig } from '../../types'
 
-export type AssetsPageProps = AgentListProps & {
+export type AssetsPageProps = Pick<AgentListProps,
+  'agents' | 'loading' | 'error' | 'tagFilterOptions' | 'restrictedView' | 'canManageConfig' |
+  'onRefresh' | 'onSelectAgent' | 'searchText' | 'onSearchTextChange'
+> & {
   accountKey: string
+  healthFilters: AgentHealthCategory[]
+  selectedTags: string[]
+  searchQuery: string
+  onHealthFiltersChange: (filters: AgentHealthCategory[]) => void
+  onSelectedTagsChange: (tags: string[]) => void
   onOpenClientInstall?: () => void
   onAgentTagsChanged?: (tags: string[], deletedTag?: string) => void
 }
-const healthOptions = (['all', 'healthy', 'warning', 'offline'] as const).map((value) => ({
+const healthOptions = (['healthy', 'warning', 'offline'] as const).map((value) => ({
   value,
   label: agentHealthFilterLabel(value),
 }))
+const purposeOptions = [{ value: 'unclassified', label: '未分类' }, ...purposeGroups]
+const multiFilterProps = { mode: 'multiple', allowClear: true, maxTagCount: 'responsive' } as const
 const statusText = { healthy: '健康在线', warning: '运行告警', offline: '离线' } as const
 const statusBadge = { healthy: 'success', warning: 'warning', offline: 'error' } as const
 
@@ -199,28 +209,40 @@ export function AssetsPage(props: AssetsPageProps) {
   const { message } = App.useApp()
   const columnSettings = useAssetColumnSettings(`vpsmonitor.assets.columns.${props.accountKey}.${props.restrictedView ? 'area' : 'admin'}`)
   const [selected, setSelected] = useState<React.Key[]>([])
-  const [purpose, setPurpose] = useState('')
-  const [country, setCountry] = useState('')
+  const [purposes, setPurposes] = useState<string[]>([])
+  const [countries, setCountries] = useState<string[]>([])
   const [classificationAgents, setClassificationAgents] = useState<DashboardAgentView[]>([])
   const [tagManagerOpen, setTagManagerOpen] = useState(false)
   const canManageTags = props.canManageConfig && Boolean(props.onAgentTagsChanged)
   const filterClassification = !props.restrictedView
-  const agents = props.agents.filter(agent => !filterClassification || (
-    (!country || classificationCountry(agent) === country)
-    && (!purpose || (purpose === 'unclassified' ? !agent.entry?.classification?.purposes?.length : agent.entry?.classification?.purposes?.includes(purpose)))
-  ))
-  const countryOptions = [...new Set(props.agents.map(classificationCountry).filter(Boolean))].sort()
-    .map(code => ({ value: code, label: classificationCountryLabel(code) }))
-  const { page, pageSize, onChange: onPageChange } = useListPagination(
-    agents.length, JSON.stringify([props.selectedTag, props.healthFilter, props.searchText, props.accountKey, purpose, country]),
-  )
+  const agents = useMemo(() => filterAssetAgents(props.agents, {
+    health: props.healthFilters,
+    tags: props.selectedTags,
+    purposes: filterClassification ? purposes : [],
+    countries: filterClassification ? countries : [],
+    search: props.searchQuery,
+  }), [props.agents, props.healthFilters, props.selectedTags, props.searchQuery, filterClassification, purposes, countries])
+  const countryOptions = useMemo(() => classificationCountryCodes(props.agents).map(code => {
+    const label = classificationCountryLabel(code)
+    return {
+      value: code,
+      label: (
+        <Space size={6}>
+          <CountryFlag code={code} label={label} />
+          <span>{label}</span>
+        </Space>
+      ),
+    }
+  }), [props.agents])
+  const filterKey = JSON.stringify([props.selectedTags, props.healthFilters, props.searchText, props.accountKey, purposes, countries])
+  const { page, pageSize, onChange: onPageChange } = useListPagination(agents.length, filterKey)
   useEffect(() => {
     setSelected([])
-  }, [props.selectedTag, props.healthFilter, props.searchText, props.accountKey, purpose, country])
+  }, [filterKey])
   useEffect(() => {
-    const ids = new Set(props.agents.map((agent) => agent.agent_id))
-    setSelected((current) => current.filter((key) => ids.has(String(key))))
-  }, [props.agents])
+    const ids = new Set(agents.map(agent => agent.agent_id))
+    setSelected(current => current.every(key => ids.has(String(key))) ? current : current.filter(key => ids.has(String(key))))
+  }, [agents])
   const online = agents.filter((agent) => agentHealthCategory(agent) !== 'offline').length
   const warning = agents.filter((agent) => agentHealthCategory(agent) === 'warning').length
   const open = (agent: DashboardAgentView) => props.onSelectAgent(agent.agent_id, false)
@@ -400,37 +422,36 @@ export function AssetsPage(props: AssetsPageProps) {
         value={props.searchText}
         onChange={(event) => props.onSearchTextChange(event.target.value)}
       />
-      <Select
+      <Select<AgentHealthCategory[]>
+        {...multiFilterProps}
         aria-label="健康状态"
-        value={props.healthFilter}
+        placeholder="全部状态"
+        value={props.healthFilters}
         options={healthOptions}
-        onChange={props.onHealthFilterChange}
-        style={{ minWidth: 140 }}
+        onChange={props.onHealthFiltersChange}
       />
-      <Select
+      <Select<string[]>
+        {...multiFilterProps}
         aria-label="标签筛选"
-        value={props.selectedTag}
-        options={[
-          { value: '', label: '全部标签' },
-          ...props.tagFilterOptions.map((tag) => ({ value: tag.tag, label: `${tag.tag} (${tag.agent_count})` })),
-        ]}
-        onChange={props.onSelectTag}
-        style={{ minWidth: 160 }}
+        placeholder="全部标签"
+        value={props.selectedTags}
+        options={props.tagFilterOptions.map(tag => ({ value: tag.tag, label: `${tag.tag} (${tag.agent_count})` }))}
+        onChange={props.onSelectedTagsChange}
       />
       {filterClassification ? <>
-        <Select aria-label="线路用途" value={purpose} onChange={setPurpose} style={{ minWidth: 145 }}
-          options={[{ value: '', label: '全部线路用途' }, { value: 'unclassified', label: '未分类' }, ...purposeGroups]} />
-        <Select aria-label="国家或地区" value={country} onChange={setCountry} style={{ minWidth: 140 }}
-          options={[{ value: '', label: '全部国家／地区' }, ...countryOptions]} />
+        <Select<string[]> {...multiFilterProps} aria-label="线路用途" placeholder="全部线路用途"
+          value={purposes} options={purposeOptions} onChange={setPurposes} />
+        <Select<string[]> {...multiFilterProps} aria-label="国家或地区" placeholder="全部国家／地区"
+          value={countries} options={countryOptions} onChange={setCountries} showSearch={false} />
       </> : null}
-      {props.searchText || props.selectedTag || props.healthFilter !== 'all' || purpose || country ? (
+      {Boolean(props.searchText || props.selectedTags.length || props.healthFilters.length || purposes.length || countries.length) ? (
         <Button
           onClick={() => {
             props.onSearchTextChange('')
-            props.onSelectTag('')
-            props.onHealthFilterChange('all')
-            setPurpose('')
-            setCountry('')
+            props.onSelectedTagsChange([])
+            props.onHealthFiltersChange([])
+            setPurposes([])
+            setCountries([])
           }}
         >
           重置筛选
@@ -581,7 +602,7 @@ export function AssetsPage(props: AssetsPageProps) {
           onChange={onPageChange}
         />
       </div>
-      {classificationAgents.length > 0 ? <AgentClassificationModal agents={classificationAgents}
+      {classificationAgents.length > 0 ? <AgentClassificationModal agents={classificationAgents} locationAgents={props.agents}
         onClose={() => setClassificationAgents([])} onSaved={() => { setClassificationAgents([]); props.onRefresh() }} /> : null}
       {tagManagerOpen && canManageTags && props.onAgentTagsChanged ? <AgentTagManager
         onClose={() => setTagManagerOpen(false)} onChanged={props.onAgentTagsChanged} /> : null}

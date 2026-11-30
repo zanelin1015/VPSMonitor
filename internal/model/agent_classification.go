@@ -16,6 +16,13 @@ type AgentClassification struct {
 	AssignmentPurposesSet bool     `json:"assignment_purposes_set,omitempty"`
 }
 
+func (cfg ManagedAgentConfig) IsIXRelay() bool {
+	return (cfg.Entry.Classification != nil && slices.Contains(cfg.Entry.Classification.Purposes, AgentPurposeIXRelay)) ||
+		slices.ContainsFunc(cfg.Tags, func(tag string) bool {
+			return strings.EqualFold(strings.TrimSpace(tag), "IX") || strings.TrimSpace(tag) == "IX 中转"
+		})
+}
+
 type AgentAssignmentRoles struct {
 	Line    bool `json:"line"`
 	Landing bool `json:"landing"`

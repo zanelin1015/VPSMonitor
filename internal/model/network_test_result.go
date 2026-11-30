@@ -32,3 +32,11 @@ type AgentNetworkTestHop struct {
 	IP  string `json:"ip"`
 	ASN int    `json:"asn,omitempty"`
 }
+
+const MaxAgentPingSamples = 60
+
+type AgentPingSample struct {
+	CollectedAt time.Time              `json:"collected_at"`
+	Target      string                 `json:"target"`
+	Results     []AgentNetworkTestPath `json:"results"`
+}

@@ -74,8 +74,12 @@ export function AdminApp() {
   const {
     selectedTag,
     setSelectedTag,
+    selectedTags,
+    setSelectedTags,
     agentHealthFilter,
     setAgentHealthFilter,
+    agentHealthFilters,
+    setAgentHealthFilters,
     topologySearch,
     setTopologySearch,
     activeAdminPage,
@@ -425,7 +429,7 @@ export function AdminApp() {
         selectTopologyAgent(agentID)
         return
       }
-      const searchAgent = agentListAgents.find((agent) => agent.agent_id === agentID)
+      const searchAgent = agents.find((agent) => agent.agent_id === agentID)
       const hasClientMatches = searchAgent && matchingAgentClients(searchAgent, agentListSearch).length > 0
       pendingClientSearchRef.current = hasClientMatches && !active ? { agentID, query: agentListSearch.trim() } : null
       if (hasClientMatches) {
@@ -629,13 +633,19 @@ export function AdminApp() {
           ) : (
             <AssetsPage
               {...agentRailProps}
+              agents={agents}
               accountKey={String(adminUser.id)}
+              healthFilters={agentHealthFilters}
+              selectedTags={selectedTags}
+              searchQuery={deferredAgentListSearch}
+              onHealthFiltersChange={setAgentHealthFilters}
+              onSelectedTagsChange={setSelectedTags}
               onOpenClientInstall={canManageSystem ? () => void openClientInstallModal() : undefined}
               onAgentTagsChanged={canManageSystem ? (tags, deletedTag) => {
                 dashboard.applyAgentTagChanges(tags, deletedTag)
                 if (deletedTag) {
                   details.dropDeletedTag(deletedTag)
-                  setSelectedTag(current => current.toLowerCase() === deletedTag.toLowerCase() ? '' : current)
+                  setSelectedTags(current => current.filter(tag => tag.toLowerCase() !== deletedTag.toLowerCase()))
                   void loadAgents({ silent: true })
                 }
               } : undefined}

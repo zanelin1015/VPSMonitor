@@ -2,7 +2,7 @@ import type { Dispatch, SetStateAction } from 'react'
 
 import type { CustomerAssignment, CustomerAssignmentDraft } from '../types'
 import { type AdminRouteState, type AdminPageKey } from './adminRoute'
-import type { AgentHealthFilter } from './agentHealth'
+import type { AgentHealthCategory, AgentHealthFilter } from './agentHealth'
 import { nodeElementId, outboundElementId, ruleElementId } from './appHelpersAgent'
 
 interface LoadOptions {
@@ -15,12 +15,15 @@ type TabSetter = Dispatch<SetStateAction<string>>
 type NumberSetter = Dispatch<SetStateAction<number | null>>
 
 interface AppNavigationHandlersOptions {
+  activeAdminPage: AdminPageKey
   topologyVisible: boolean
   topologyLoaded: boolean
   setActiveAdminPage: Dispatch<SetStateAction<AdminPageKey>>
   setTopologyVisible: Dispatch<SetStateAction<boolean>>
-  setSelectedTag: Dispatch<SetStateAction<string>>
-  setAgentHealthFilter: Dispatch<SetStateAction<AgentHealthFilter>>
+  setSelectedTag: (tag: string) => void
+  setSelectedTags: (tags: string[]) => void
+  setAgentHealthFilter: (filter: AgentHealthFilter) => void
+  setAgentHealthFilters: (filters: AgentHealthCategory[]) => void
   setTopologySearch: Dispatch<SetStateAction<string>>
   setSelectedOutboundTag: Dispatch<SetStateAction<string>>
   setSelectedRuleIndex: NumberSetter
@@ -63,12 +66,15 @@ function retryScrollToElement(
 
 export function createAppNavigationHandlers(options: AppNavigationHandlersOptions) {
   const {
+    activeAdminPage,
     topologyVisible,
     topologyLoaded,
     setActiveAdminPage,
     setTopologyVisible,
     setSelectedTag,
+    setSelectedTags,
     setAgentHealthFilter,
+    setAgentHealthFilters,
     setTopologySearch,
     setSelectedOutboundTag,
     setSelectedRuleIndex,
@@ -86,8 +92,8 @@ export function createAppNavigationHandlers(options: AppNavigationHandlersOption
     applyAdminRoute(route: AdminRouteState) {
       setActiveAdminPage(route.page)
       setTopologyVisible(route.topology)
-      setSelectedTag(route.tag)
-      setAgentHealthFilter(route.healthFilter)
+      setSelectedTags(route.tags)
+      setAgentHealthFilters(route.healthFilters)
       setTopologySearch(route.topologySearch)
       setSelectedOutboundTag(route.outboundTag)
       setSelectedRuleIndex(route.ruleIndex)
@@ -149,7 +155,7 @@ export function createAppNavigationHandlers(options: AppNavigationHandlersOption
 
     openAgentDetailPanel(agentID: string, tabKey = 'overview') {
       setActiveAdminPage('assets')
-      setAgentHealthFilter('all')
+      if (activeAdminPage !== 'assets' || topologyVisible) setAgentHealthFilter('all')
       setTopologyVisible(false)
       setActiveTabKey(tabKey)
       runTransition(() => {

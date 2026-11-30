@@ -56,6 +56,7 @@ func runClient(ctx context.Context, configPath string, runOnce bool) error {
 		}
 
 		go app.RunRealtimeMetrics(ctx, 2*time.Second)
+		go app.RunPingMonitor(ctx)
 		ticker := time.NewTicker(interval)
 		for ctx.Err() == nil {
 			if err := app.RunOnce(ctx); err != nil {

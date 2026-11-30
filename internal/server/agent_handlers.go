@@ -161,6 +161,12 @@ func (a *App) handleAgentByID(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.handleAgentNetworkTest(w, r, agentID, parts[2])
+	case "ping-monitor":
+		if len(parts) != 2 {
+			writeError(w, http.StatusNotFound, "route not found")
+			return
+		}
+		a.handleAgentPingMonitor(w, r, agentID)
 	case "realm":
 		if len(parts) == 3 && parts[2] == "traffic" {
 			a.handleRealmTraffic(w, r, agentID)
@@ -358,6 +364,7 @@ func (a *App) handleHeartbeat(w http.ResponseWriter, r *http.Request, agentID st
 	}
 	// Online freshness must be based on the server receive time; VPS clocks can drift.
 	snapshot.ReportedAt = time.Now().UTC()
+	snapshot.PingSamples = validAgentPingSamples(snapshot.PingSamples, snapshot.ReportedAt)
 	if sample := snapshot.NetworkInterfaces; sample != nil {
 		if sample.CollectedAt.IsZero() || sample.CollectedAt.After(snapshot.ReportedAt.Add(2*time.Minute)) {
 			sample.Error = "Client 网卡采样时间无效或超前，请检查系统时间同步"
@@ -393,7 +400,10 @@ func (a *App) handleHeartbeat(w http.ResponseWriter, r *http.Request, agentID st
 	}
 	a.syncRealmConfigFromSnapshot(agentID, snapshot.Realm)
 	go a.alerts.EvaluateAgent(agentID)
-	writeJSON(w, http.StatusOK, map[string]string{"status": "accepted"})
+	writeJSON(w, http.StatusOK, model.AgentHeartbeatResponse{
+		Status:        "accepted",
+		PingMonitorIP: a.agentPingMonitorIP(snapshot.Summary),
+	})
 }
 
 func (a *App) handleAgentAccessLogs(w http.ResponseWriter, r *http.Request, agentID string) {

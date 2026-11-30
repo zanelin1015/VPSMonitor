@@ -20,11 +20,25 @@ export const routeTypeLabels = { iepl: 'IEPL 专线', optimized: '优化线路',
 const displayRegions = new Intl.DisplayNames(['zh-CN'], { type: 'region' })
 
 export function classificationCountry(agent: DashboardAgentView) {
-  return agent.entry?.classification?.country_code || agentCountryCode(agent)
+  return agentCountryCode(agent).trim().toUpperCase()
+}
+
+export function classificationCountryCodes(agents: DashboardAgentView[]) {
+  return [...new Set(agents.map(classificationCountry).filter(Boolean))].sort()
 }
 
 export function classificationCountryLabel(code: string) {
   return code === 'CN' ? '中国大陆' : displayRegions.of(code) || code
+}
+
+export function classificationCities(agents: DashboardAgentView[], countryCode: string) {
+  const normalizedCountry = countryCode.trim().toUpperCase()
+  return [...new Set(agents
+    .filter(agent => (agent.geo?.country_code || classificationCountry(agent)).trim().toUpperCase() === normalizedCountry)
+    .flatMap(agent => [agent.entry?.classification?.city, agent.geo?.city])
+    .map(city => city?.trim())
+    .filter((city): city is string => Boolean(city)))]
+    .sort((left, right) => left.localeCompare(right))
 }
 
 export function agentAssignmentRoles(agent: DashboardAgentView) {

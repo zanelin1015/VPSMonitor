@@ -24,6 +24,8 @@ func (s *SQLiteStore) SaveSnapshot(snapshot model.AgentSnapshot) error {
 	}
 	reportedAt := snapshot.ReportedAt.Format(time.RFC3339Nano)
 
+	pingSamples := snapshot.PingSamples
+	snapshot.PingSamples = nil
 	latestBody, err := json.Marshal(snapshot)
 	if err != nil {
 		return fmt.Errorf("marshal snapshot: %w", err)
@@ -169,6 +171,9 @@ func (s *SQLiteStore) SaveSnapshot(snapshot model.AgentSnapshot) error {
 		return fmt.Errorf("upsert agent heartbeat metadata: %w", err)
 	}
 
+	if err = saveAgentPingSamples(tx, snapshot.AgentID, pingSamples); err != nil {
+		return err
+	}
 	if err = updateRenewalTrafficBaselineTx(tx, snapshot.AgentID, summary.NetTrafficSent, summary.NetTrafficRecv, summary.NetTrafficTotal, snapshot.ReportedAt); err != nil {
 		return fmt.Errorf("update renewal traffic baseline: %w", err)
 	}

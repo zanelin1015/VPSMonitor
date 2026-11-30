@@ -1,7 +1,7 @@
 import type { Dispatch, SetStateAction } from 'react'
 import { useCallback, useDeferredValue, useEffect, useRef, useState } from 'react'
 import type { AdminPageKey } from '../../lib/adminRoute'
-import { type AgentHealthFilter } from '../../lib/agentHealth'
+import type { AgentHealthCategory, AgentHealthFilter } from '../../lib/agentHealth'
 import type { AgentViewMode } from '../../lib/appHelpers'
 import { readStoredAgentViewMode, storeAgentViewMode } from '../../lib/appHelpers'
 import type { AdminUser, CustomerAssignmentDraft } from '../../types'
@@ -11,9 +11,16 @@ interface Options {
 }
 
 export function useAdminNavigationState({ adminUser }: Options) {
-  const [selectedTag, setSelectedTag] = useState('')
+  const [selectedTags, setSelectedTags] = useState<string[]>([])
+  const selectedTag = selectedTags[0] || ''
 
-  const [agentHealthFilter, setAgentHealthFilter] = useState<AgentHealthFilter>('all')
+  const [agentHealthFilters, setAgentHealthFilters] = useState<AgentHealthCategory[]>([])
+  const agentHealthFilter: AgentHealthFilter = agentHealthFilters[0] ?? 'all'
+
+  const setSelectedTag = useCallback((tag: string) => setSelectedTags(tag ? [tag] : []), [])
+  const setAgentHealthFilter = useCallback((filter: AgentHealthFilter) => {
+    setAgentHealthFilters(filter === 'all' ? [] : [filter])
+  }, [])
 
   const [topologySearch, setTopologySearch] = useState('')
 
@@ -82,8 +89,12 @@ export function useAdminNavigationState({ adminUser }: Options) {
   return {
     selectedTag,
     setSelectedTag,
+    selectedTags,
+    setSelectedTags,
     agentHealthFilter,
     setAgentHealthFilter,
+    agentHealthFilters,
+    setAgentHealthFilters,
     topologySearch,
     setTopologySearch,
     activeAdminPage,

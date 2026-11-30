@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react'
 
 import type { AdminPageKey, AdminRouteState } from '../lib/adminRoute'
 import { buildAdminRouteURL, parseAdminRouteState } from '../lib/adminRoute'
-import type { AgentHealthFilter } from '../lib/agentHealth'
+import type { AgentHealthCategory } from '../lib/agentHealth'
 
 export function useAdminRouteSync(input: {
   enabled: boolean
@@ -16,8 +16,8 @@ export function useAdminRouteSync(input: {
   selectedNodeAnchor: string
   selectedOutboundTag: string
   selectedRuleIndex: number | null
-  selectedTag: string
-  agentHealthFilter: AgentHealthFilter
+  selectedTags: string[]
+  agentHealthFilters: AgentHealthCategory[]
   topologySearch: string
   topologyVisible: boolean
   applyAdminRoute: (route: AdminRouteState) => void
@@ -36,8 +36,8 @@ export function useAdminRouteSync(input: {
     selectedNodeAnchor,
     selectedOutboundTag,
     selectedRuleIndex,
-    selectedTag,
-    agentHealthFilter,
+    selectedTags,
+    agentHealthFilters,
     topologySearch,
     topologyVisible,
     applyAdminRoute,
@@ -79,8 +79,8 @@ export function useAdminRouteSync(input: {
       topology: topologyVisible,
       agentId: selectedAgentId,
       tabKey: activeTabKey,
-      tag: selectedTag,
-      healthFilter: agentHealthFilter,
+      tags: selectedTags,
+      healthFilters: agentHealthFilters,
       outboundTag: selectedOutboundTag,
       ruleIndex: selectedRuleIndex,
       nodeAnchor: selectedNodeAnchor,
@@ -99,11 +99,11 @@ export function useAdminRouteSync(input: {
     enabled,
     sessionIdentity,
     selectedAgentId,
-    agentHealthFilter,
+    agentHealthFilters,
     selectedNodeAnchor,
     selectedOutboundTag,
     selectedRuleIndex,
-    selectedTag,
+    selectedTags,
     topologySearch,
     topologyVisible,
   ])

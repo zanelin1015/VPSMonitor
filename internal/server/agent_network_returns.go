@@ -11,29 +11,30 @@ import (
 	"time"
 
 	"bridge-core/internal/model"
+	"bridge-core/internal/networktest"
 )
 
 const networkTestOutputMarker = "VPSMONITOR_NETWORK_TEST "
 
 func (a *App) runAgentNetworkReturn(ctx context.Context, key networkTestKey, actor model.XUIActionActor, osName string) []model.AgentNetworkTestPath {
-	rows := networkTestRows("return")
+	rows := networktest.Rows("return")
 	if osName == "" {
-		return networkTestRowsError(rows, "Client 尚未上报系统信息")
+		return networktest.RowsError(rows, "Client 尚未上报系统信息")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 101*time.Second)
 	defer cancel()
-	for i, carrier := range networkTestCarriers {
-		target := a.config.NetworkTestReturnTargets[carrier.name]
+	for i, carrier := range networktest.Carriers {
+		target := a.config.NetworkTestReturnTargets[carrier.Name]
 		if target == "" {
-			target = carrier.returnTarget
-			rows[i].City = carrier.cities[0]
+			target = carrier.ReturnTarget
+			rows[i].City = carrier.Cities[0]
 		}
 		host := normalizeNetworkTestHost(target)
 		if host == "" {
 			rows[i].Error = "回程测试目标地址无效"
 			continue
 		}
-		ip, err := resolveNetworkTestIP(ctx, host, "ip4")
+		ip, err := networktest.ResolveIP(ctx, host, "ip4")
 		if err != nil {
 			rows[i].Error = "回程测试目标没有可用的公网 IPv4"
 			continue
@@ -49,7 +50,7 @@ func (a *App) runAgentNetworkReturn(ctx context.Context, key networkTestKey, act
 		Payload: map[string]any{"command": command, "shell": shell, "timeout_seconds": 84},
 	}, actor)
 	if err != nil {
-		return networkTestRowsError(rows, "下发回程测试失败")
+		return networktest.RowsError(rows, "下发回程测试失败")
 	}
 	if a.realtime != nil {
 		a.dispatchXUIActionRealtime(key.agentID, action)
@@ -63,12 +64,12 @@ func (a *App) runAgentNetworkReturn(ctx context.Context, key networkTestKey, act
 			_, _ = a.store.CompleteXUIAction(key.agentID, action.ID, model.XUIActionResultRequest{
 				Status: model.XUIActionStatusFailed, Error: "回程测试超时",
 			})
-			return networkTestRowsError(rows, "回程测试超时，请检查 Client 是否在线")
+			return networktest.RowsError(rows, "回程测试超时，请检查 Client 是否在线")
 		case <-ticker.C:
 		}
 		current, found, err := a.store.GetXUIAction(key.agentID, action.ID)
 		if err != nil || !found {
-			return networkTestRowsError(rows, "读取回程测试结果失败")
+			return networktest.RowsError(rows, "读取回程测试结果失败")
 		}
 		if current.Status == model.XUIActionStatusPending || current.Status == model.XUIActionStatusRunning {
 			continue
@@ -133,9 +134,9 @@ func populateAgentReturnNetworkRows(rows []model.AgentNetworkTestPath, output, a
 			case "ping":
 				row.Stats = parseAgentNetworkPing(data)
 			case "ping-json":
-				var stats globalpingNetworkStats
+				var stats networktest.Stats
 				if json.Unmarshal([]byte(data), &stats) == nil {
-					row.Stats = stats.summary()
+					row.Stats = stats.Summary()
 				}
 			case "trace":
 				row.Hops = parseAgentNetworkTrace(data)

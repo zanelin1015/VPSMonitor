@@ -1,23 +1,38 @@
-import { useState } from 'react'
-import { App, Checkbox, Form, Input, Modal, Select, Space } from 'antd'
+import { useMemo, useState } from 'react'
+import { App, Checkbox, Form, Modal, Select, Space } from 'antd'
 import type { AgentClassification, DashboardAgentView } from '../types'
 import { fetchJSON } from '../lib/api'
-import { classificationCountry, purposeGroups, suggestAgentPurposes } from '../lib/agentClassification'
+import { CountryFlag } from './CountryFlag'
+import { normalizeCountryCode } from '../lib/appHelpersAgent'
+import { classificationCities, classificationCountry, classificationCountryCodes, classificationCountryLabel, purposeGroups, suggestAgentPurposes } from '../lib/agentClassification'
 
-export function AgentClassificationModal({ agents, onClose, onSaved }: {
+export function AgentClassificationModal({ agents, locationAgents, onClose, onSaved }: {
   agents: DashboardAgentView[]
+  locationAgents?: DashboardAgentView[]
   onClose: () => void
   onSaved: () => void
 }) {
   const single = agents.length === 1 ? agents[0] : undefined
+  const availableLocationAgents = locationAgents || agents
   const { message, modal } = App.useApp()
   const [saving, setSaving] = useState(false)
   const [changePurposes, setChangePurposes] = useState(Boolean(single))
   const [changeLocation, setChangeLocation] = useState(Boolean(single))
   const [purposes, setPurposes] = useState(single?.entry?.classification?.purposes || (single && !single.entry?.classification ? suggestAgentPurposes(single) : []))
   const [purposeMode, setPurposeMode] = useState<'add' | 'remove' | 'replace'>('add')
-  const [country, setCountry] = useState(single ? classificationCountry(single) : '')
-  const [city, setCity] = useState(single?.entry?.classification?.city || single?.geo?.city || '')
+  const ipCountry = single ? normalizeCountryCode(single.geo?.country_code) : ''
+  const initialCountry = ipCountry || (single ? classificationCountry(single).trim().toUpperCase() : '')
+  const ipCity = single?.geo?.city?.trim() || ''
+  const [country, setCountry] = useState(initialCountry)
+  const [city, setCity] = useState(ipCity || single?.entry?.classification?.city?.trim() || '')
+  const countryCodes = useMemo(() => {
+    const codes = classificationCountryCodes(availableLocationAgents)
+    return country && !codes.includes(country) ? [...codes, country] : codes
+  }, [availableLocationAgents, country])
+  const cityValues = useMemo(() => {
+    const values = classificationCities(availableLocationAgents, country)
+    return city && !values.includes(city) ? [city, ...values] : values
+  }, [availableLocationAgents, country, city])
 
   async function save() {
     const patch: AgentClassification & { purpose_mode?: string } = {}
@@ -78,8 +93,33 @@ export function AgentClassificationModal({ agents, onClose, onSaved }: {
         </Form.Item> : null}
         {!single ? <Form.Item><Checkbox checked={changeLocation} onChange={event => setChangeLocation(event.target.checked)}>设置所选 Client 的部署地区</Checkbox></Form.Item> : null}
         {changeLocation ? <Space wrap align="start">
-          <Form.Item label="国家／地区代码"><Input value={country} maxLength={2} onChange={event => setCountry(event.target.value)} placeholder="CN / HK / US" /></Form.Item>
-          <Form.Item label="城市"><Input value={city} maxLength={80} onChange={event => setCity(event.target.value)} placeholder="可选" /></Form.Item>
+          <Form.Item label="国家／地区" required>
+            <Select
+              value={country || undefined}
+              allowClear
+              placeholder="选择国家／地区"
+              style={{ minWidth: 210 }}
+              options={countryCodes.map(code => ({
+                value: code,
+                label: <Space size={6}><CountryFlag code={code} label={classificationCountryLabel(code)} /><span>{classificationCountryLabel(code)} ({code})</span></Space>,
+              }))}
+              onChange={value => {
+                const nextCountry = value || ''
+                setCountry(nextCountry)
+                if (city && !classificationCities(availableLocationAgents, nextCountry).includes(city)) setCity('')
+              }}
+            />
+          </Form.Item>
+          <Form.Item label="城市">
+            <Select
+              value={city || undefined}
+              allowClear
+              placeholder="选择城市"
+              style={{ minWidth: 210 }}
+              options={cityValues.map(value => ({ value, label: value }))}
+              onChange={value => setCity(value || '')}
+            />
+          </Form.Item>
         </Space> : null}
       </Form>
     </Modal>
