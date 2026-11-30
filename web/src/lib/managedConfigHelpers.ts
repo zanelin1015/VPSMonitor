@@ -1,4 +1,5 @@
 import type { AgentListItem, NetworkPortPolicyRule, XUILocalCertificate, XUIOverview } from '../types'
+import { entryTargets, normalizeEntryAccess, resolveEntryEndpoint } from './entryConnection'
 
 export function buildCertificateDomainOptions(certificates: XUILocalCertificate[]) {
   const seen = new Set<string>()
@@ -133,10 +134,13 @@ export function bestAgentAddress(agent?: AgentListItem) {
   if (!agent) {
     return ''
   }
+  if (agent.entry?.connection?.public_access === 'none') {
+    return agent.entry.connection.ix_enabled ? agent.entry.connection.ix_internal_address || '' : ''
+  }
   return (
     agent.entry?.connection?.public_address ||
     agent.entry?.import_domain ||
-    agent.entry?.connection?.ix_internal_address ||
+    ((agent.entry?.connection?.ix_enabled || agent.entry?.connection?.public_access === 'cnix') && agent.entry.connection.ix_internal_address) ||
     agent.entry?.addresses?.find(Boolean) ||
     agent.summary?.observed_ip ||
     agent.summary?.public_ipv4 ||
@@ -157,12 +161,17 @@ export function realmForwardAddressOptions(agent?: AgentListItem) {
     seen.add(normalized)
     options.push({ value: normalized, label: `${label} · ${normalized}` })
   }
+  const connection = agent?.entry?.connection
+  if (connection?.public_access === 'none') {
+    if (connection.ix_enabled) add(connection.ix_internal_address, 'IX 入口')
+    return options
+  }
   add(agent?.entry?.import_domain, '域名')
   add(agent?.entry?.connection?.public_address, '公网入口')
   add(agent?.summary?.public_ipv4, '公网 IPv4')
   add(agent?.summary?.public_ipv6, '公网 IPv6')
   add(agent?.summary?.observed_ip, '上报公网 IP')
-  add(agent?.entry?.connection?.ix_internal_address, 'IX 内网入口 IP')
+  if (connection?.ix_enabled || connection?.public_access === 'cnix') add(connection.ix_internal_address, 'IX 入口')
   ;(agent?.entry?.addresses || []).forEach((address) => add(address, '备用入口'))
   return options
 }
@@ -174,7 +183,7 @@ export interface RealmForwardPortOption {
   source: 'realm' | 'node'
 }
 
-export function realmForwardTargetPortOptions(agent?: AgentListItem, overview?: XUIOverview) {
+export function realmForwardTargetPortOptions(agent?: AgentListItem, overview?: XUIOverview, address?: string) {
   const options: RealmForwardPortOption[] = []
   const seen = new Set<number>()
   const add = (port: number | undefined, label: string, source: RealmForwardPortOption['source']) => {
@@ -187,6 +196,16 @@ export function realmForwardTargetPortOptions(agent?: AgentListItem, overview?: 
   }
   const realmRules = (agent?.entry?.port_forwarding?.rules || []).filter((rule) => rule.enabled !== false && Number(rule.listen_port || 0) > 0)
   const nodes = (overview?.nodes || []).filter((node) => node.enabled !== false && Number(node.port || 0) > 0)
+  const entry = agent?.entry
+  const connection = normalizeEntryAccess(entry?.connection)
+  const normalizeHost = (host?: string) => host?.trim().replace(/^\[|\]$/g, '').toLowerCase() || ''
+  const ixHost = normalizeHost(connection.ix_internal_address)
+  if (entry && connection.ix_enabled && ixHost && (connection.public_access === 'none' || normalizeHost(address) === ixHost)) {
+    const targets = entryTargets({ ...entry, port_forwarding: { ...entry.port_forwarding, rules: realmRules }, haproxy: undefined }, nodes)
+    const realmFirst = [...targets.filter((target) => target.type === 'realm'), ...targets.filter((target) => target.type === 'xui')]
+    realmFirst.forEach((target) => add(resolveEntryEndpoint(entry, target, '', 'ix').port, target.name, target.type === 'realm' ? 'realm' : 'node'))
+    return options
+  }
   const addRealmRules = () => realmRules.forEach((rule) => add(rule.listen_port, rule.name || 'Realm', 'realm'))
   const addNodes = () => nodes.forEach((node) => add(node.port, node.remark || node.tag || `节点 #${node.id}`, 'node'))
   if (realmRules.length) {

@@ -171,7 +171,7 @@ export function RealmForwardingSection(props: RealmForwardingSectionProps) {
                 const targetAgent = agents.find((agent) => agent.agent_id === rule.target_agent_id)
                 const currentAddress = String(rule.target_address || '').trim()
                 const addressOptions = realmForwardAddressOptions(targetAgent)
-                const targetPortOptions = realmForwardTargetPortOptions(targetAgent, targetOverviews[rule.target_agent_id || ''])
+                const targetPortOptions = realmForwardTargetPortOptions(targetAgent, targetOverviews[rule.target_agent_id || ''], currentAddress)
                 const targetPortLoading = Boolean(rule.target_agent_id && targetOverviewLoading[rule.target_agent_id])
                 const currentPort = Number(rule.target_port || 0)
                 const knownPortOption = targetPortOptions.find((option) => option.port === currentPort)

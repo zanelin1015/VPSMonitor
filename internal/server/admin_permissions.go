@@ -276,8 +276,11 @@ func sanitizeXUIOverviewForOperator(overview *model.XUIOverview) {
 	for index := range overview.Clients {
 		client := &overview.Clients[index]
 		client.ExportEndpoint = nil
+		client.IXExportEndpoint = nil
 		client.ImportURL = ""
 		client.ShadowrocketImportURL = ""
+		client.IXImportURL = ""
+		client.IXShadowrocketURL = ""
 		client.AuthUUID = ""
 		client.AuthPassword = ""
 		client.Route = model.XUIRouteTrace{}
@@ -285,6 +288,7 @@ func sanitizeXUIOverviewForOperator(overview *model.XUIOverview) {
 	for index := range overview.Nodes {
 		node := &overview.Nodes[index]
 		node.ExportEndpoint = nil
+		node.IXExportEndpoint = nil
 		node.Route = model.XUIRouteTrace{}
 		node.AuthKeys = nil
 	}

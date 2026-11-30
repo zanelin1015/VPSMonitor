@@ -47,6 +47,71 @@ func TestCNIXConnectionAcceptsIXInternalAddress(t *testing.T) {
 	}
 }
 
+func TestPublicAndIXEntryEndpoints(t *testing.T) {
+	target := EntryTarget{Type: "realm", ID: "hk-ss", Port: 12255, Transport: "both"}
+	for _, tc := range []struct {
+		access     string
+		ixEnabled  bool
+		publicPort int
+		ixPort     int
+	}{
+		{"none", false, 0, 0},
+		{"direct", false, 12255, 0},
+		{"nat", false, 31225, 0},
+		{"none", true, 0, 12255},
+		{"direct", true, 12255, 12255},
+		{"nat", true, 31225, 12255},
+		{"cnix", false, 31225, 12255},
+	} {
+		entry := AgentEntryConfig{
+			Connection: EntryConnectionConfig{PublicAccess: tc.access, PublicAddress: "public.example.com", IXEnabled: tc.ixEnabled, IXInternalAddress: "10.0.0.12"},
+			Mappings:   []AgentEntryMapping{{UseForExport: true, TargetType: "realm", TargetID: "hk-ss", InternalPort: 12255, ExternalPort: 31225, Transport: "both"}},
+		}
+		public := ResolveEntryEndpoint(entry, target, "fallback.example.com")
+		ix := ResolveIXEntryEndpoint(entry, target)
+		if public.Port != tc.publicPort || ix.Port != tc.ixPort ||
+			(public.Port != 0 && public.Address != "public.example.com") ||
+			(ix.Port != 0 && ix.Address != "10.0.0.12") {
+			t.Fatalf("%+v: public=%+v IX=%+v", tc, public, ix)
+		}
+	}
+	entry := AgentEntryConfig{Connection: EntryConnectionConfig{PublicAccess: "nat", IXEnabled: true, IXInternalAddress: "10.0.0.12"},
+		Mappings: []AgentEntryMapping{{UseForExport: true, Scope: EntryScopeIX, TargetType: "realm", TargetID: "hk-ss", InternalPort: 12255, ExternalPort: 21225, Transport: "both"}},
+	}
+	if public := ResolveEntryEndpoint(entry, target, "fallback.example.com"); public.Error == "" {
+		t.Fatalf("IX mapping satisfied the public NAT requirement: %+v", public)
+	}
+	if ix := ResolveIXEntryEndpoint(entry, target); ix.Error != "" || ix.Port != 21225 || ix.Address != "10.0.0.12" {
+		t.Fatalf("IX mapping did not resolve independently: %+v", ix)
+	}
+	entry.Connection.PublicAccess = "direct"
+	entry.Mappings = append(entry.Mappings, AgentEntryMapping{UseForExport: true, Scope: EntryScopePublic, TargetType: "realm", TargetID: "hk-ss", InternalPort: 12255, ExternalPort: 31225, Address: "old-nat.example.com", Transport: "both"})
+	if public := ResolveEntryEndpoint(entry, target, "direct.example.com"); public.Error != "" || public.Port != 12255 || public.Address != "direct.example.com" {
+		t.Fatalf("stored NAT mapping affected direct access: %+v", public)
+	}
+	entry.Connection.IXInternalAddress = ""
+	if ix := ResolveIXEntryEndpoint(entry, target); ix.Error == "" || ix.Address != "" {
+		t.Fatalf("missing IX address was accepted: %+v", ix)
+	}
+}
+
+func TestDockerHostPortIsSharedByPublicAndIX(t *testing.T) {
+	entry := testMappedEntry()
+	entry.Connection.IXEnabled = true
+	entry.Connection.IXInternalAddress = "10.0.0.12"
+	target := EntryTarget{Type: "xui", ID: "7", Port: 20001, Transport: "tcp"}
+	if ix := ResolveIXEntryEndpoint(entry, target); ix.Error != "" || ix.Port != 30001 {
+		t.Fatalf("stored Bridge mapping is unavailable to IX: %+v", ix)
+	}
+	entry.Mappings[0].HostPort = 0
+	entry.Mappings = append(entry.Mappings, AgentEntryMapping{UseForExport: true, Scope: EntryScopeDocker, TargetType: "xui", TargetID: "7", InternalPort: 20001, HostPort: 30002, Transport: "tcp"})
+	public := ResolveEntryEndpoint(entry, target, "")
+	ix := ResolveIXEntryEndpoint(entry, target)
+	if public.Error != "" || public.Port != 333 || public.HostPort != 30002 || ix.Error != "" || ix.Port != 30002 {
+		t.Fatalf("wrong Bridge ports: public=%+v IX=%+v", public, ix)
+	}
+}
+
 func TestEntryEndpointRejectsBrokenMapping(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

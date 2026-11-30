@@ -97,6 +97,7 @@ type AgentEntryConfig struct {
 
 type AgentEntryMapping struct {
 	UseForExport  bool   `json:"use_for_export,omitempty"`
+	Scope         string `json:"scope,omitempty"`
 	TargetType    string `json:"target_type,omitempty"`
 	TargetID      string `json:"target_id,omitempty"`
 	HostPort      int    `json:"host_port,omitempty"`

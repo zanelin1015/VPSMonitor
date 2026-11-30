@@ -503,6 +503,11 @@ func hasRenewalConfig(cfg model.VPSRenewalConfig) bool {
 
 func normalizeEntryConfig(cfg model.AgentEntryConfig) model.AgentEntryConfig {
 	cfg.Connection.PublicAddress = strings.TrimSpace(cfg.Connection.PublicAddress)
+	cfg.Connection.IXInternalAddress = strings.TrimSpace(cfg.Connection.IXInternalAddress)
+	if cfg.Connection.PublicAccess == "cnix" {
+		cfg.Connection.PublicAccess = "nat"
+		cfg.Connection.IXEnabled = true
+	}
 	cfg.Addresses = normalizeEntryAddresses(cfg.Addresses)
 	cfg.ImportDomain = normalizeEntryImportDomain(cfg.ImportDomain)
 	cfg.NetworkPolicy = normalizeNetworkPolicyConfig(cfg.NetworkPolicy)

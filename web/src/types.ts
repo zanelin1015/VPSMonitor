@@ -217,6 +217,7 @@ export interface CustomerRouteConfig {
 
 export interface AgentEntryMapping {
   use_for_export?: boolean
+  scope?: 'public' | 'ix' | 'docker'
   target_type?: 'xui' | 'realm' | 'haproxy'
   target_id?: string
   host_port?: number
@@ -232,8 +233,9 @@ export interface AgentEntryMapping {
 export interface EntryConnectionConfig {
   deployment?: 'native' | 'docker'
   docker_network?: 'host' | 'bridge'
-  public_access?: 'direct' | 'nat' | 'cnix'
+  public_access?: 'none' | 'direct' | 'nat' | 'cnix'
   public_address?: string
+  ix_enabled?: boolean
   ix_internal_address?: string
 }
 
@@ -998,6 +1000,7 @@ export interface XUIRouteTrace {
 
 export interface XUINodeView {
   export_endpoint?: EntryEndpoint
+  ix_export_endpoint?: EntryEndpoint
   id: number
   tag?: string
   remark?: string
@@ -1033,6 +1036,7 @@ export interface XUINodeView {
 
 export interface XUIClientView {
   export_endpoint?: EntryEndpoint
+  ix_export_endpoint?: EntryEndpoint
   config_enabled?: boolean
   client_id?: string
   inbound_id: number
@@ -1047,6 +1051,8 @@ export interface XUIClientView {
   flow?: string
   import_url?: string
   shadowrocket_import_url?: string
+  ix_import_url?: string
+  ix_shadowrocket_import_url?: string
   limit_ip?: number
   total_gb?: number
   traffic_reset?: 'never' | 'hourly' | 'daily' | 'weekly' | 'monthly' | string

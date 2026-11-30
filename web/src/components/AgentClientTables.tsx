@@ -132,6 +132,22 @@ export function buildAgentClientTables({
       record.email || record.comment || record.inbound_remark || record.inbound_tag || `Inbound #${record.inbound_id}`,
     ].filter(Boolean).join(' - '),
   })
+  const publicEntryEnabled = (managedConfig?.entry?.connection || selectedAgent.entry?.connection)?.public_access !== 'none'
+  const renderImportActions = (record: XUIClientView) => {
+    const ixRecord = record.ix_import_url
+      ? { ...record, import_url: record.ix_import_url, shadowrocket_import_url: record.ix_shadowrocket_import_url }
+      : null
+    return <Space wrap size={[6, 6]}>
+      {publicEntryEnabled && <>
+        <Button size="small" disabled={!record.import_url} onClick={() => onCopyImportURL(record)}>{ixRecord ? '复制公网' : '复制'}</Button>
+        <Button size="small" disabled={!record.import_url} onClick={() => onOpenImportURL(record)}>{ixRecord ? '公网 URL' : 'URL / 二维码'}</Button>
+      </>}
+      {ixRecord && <>
+        <Button size="small" onClick={() => onCopyImportURL(ixRecord)}>复制 IX</Button>
+        <Button size="small" onClick={() => onOpenImportURL(ixRecord)}>IX URL</Button>
+      </>}
+    </Space>
+  }
   const nodeColumns: ColumnsType<XUINodeView> = [
     {
       title: '节点',
@@ -230,7 +246,8 @@ export function buildAgentClientTables({
         <div>
           <Text>{record.inbound_remark || record.inbound_tag || '-'}</Text>
           <div className="muted-line">{record.inbound_tag || '-'}</div>
-          {record.export_endpoint?.error && <Tooltip title={record.export_endpoint.error}><Tag color="warning">连接映射待配置</Tag></Tooltip>}
+          {publicEntryEnabled && record.export_endpoint?.error && <Tooltip title={record.export_endpoint.error}><Tag color="warning">公网入口待配置</Tag></Tooltip>}
+          {record.ix_export_endpoint?.error && <Tooltip title={record.ix_export_endpoint.error}><Tag color="warning">IX 入口待配置</Tag></Tooltip>}
         </div>
       ),
     },
@@ -372,15 +389,10 @@ export function buildAgentClientTables({
         <div className="client-action-controls">
           <div className="client-action-row">
             <Button size="small" disabled={!canManageClients || !record.email} onClick={() => setClientConfigEditor(record)}>编辑</Button>
-            <Button size="small" disabled={!record.import_url} onClick={() => onCopyImportURL(record)}>
-              复制
-            </Button>
-            <Button size="small" disabled={!record.import_url} onClick={() => onOpenImportURL(record)}>
-              URL / 二维码
-            </Button>
+            {renderImportActions(record)}
           </div>
           <div className="client-action-row">
-            <Button
+            {publicEntryEnabled && <Button
               size="small"
               onClick={() => onAuthorizeCustomer({
                 agent_id: selectedAgentId,
@@ -392,7 +404,7 @@ export function buildAgentClientTables({
               })}
             >
               授权给用户
-            </Button>
+            </Button>}
             <Popconfirm
               title="删除这个 Client？"
               description={`将从 x-ui 入站 ${record.inbound_remark || record.inbound_tag || record.inbound_id} 删除 ${record.email || '该客户端'}，不会重启 Xray。`}
@@ -529,15 +541,10 @@ export function buildAgentClientTables({
       width: 250,
       render: (_, record) => (
         <Space wrap size={[6, 6]}>
-          <Button size="small" onClick={() => onAuthorizeCustomer(realmAssignmentDraft(record))}>
+          {publicEntryEnabled && <Button size="small" onClick={() => onAuthorizeCustomer(realmAssignmentDraft(record))}>
             授权给用户
-          </Button>
-          <Button size="small" disabled={!record.import_url} onClick={() => onCopyImportURL(record)}>
-            复制
-          </Button>
-          <Button size="small" disabled={!record.import_url} onClick={() => onOpenImportURL(record)}>
-            URL
-          </Button>
+          </Button>}
+          {renderImportActions(record)}
         </Space>
       ),
     },

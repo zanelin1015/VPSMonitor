@@ -16,6 +16,7 @@ import { AdminHelpHint } from './AdminHelpHint';
 import { formatBytes, formatSpeed } from '../lib/traffic';
 import { actionKindLabel, actionStatusColor, actionStatusLabel, billingKeyForClient, findClientBilling, formatDateTime, mergeTagOptions, shortJSON } from '../lib/appHelpers';
 import { buildCertificateDomainOptions } from '../lib/managedConfigHelpers';
+import { entryMappingScope, normalizeEntryAccess, publicMappingIsActive } from '../lib/entryConnection';
 import { renderGlobalOverviewPanel } from './DashboardTopologyPanels';
 import { FeatureSwitch } from './AgentDetailTerminal';
 import { ManagedConfigPanel } from './ManagedConfigPanel';
@@ -23,7 +24,7 @@ import { useCompactLayout } from '../hooks/useCompactLayout'
 
 import { XUINodeList } from './XUINodeList';
 import { XUIClientConfigModal } from './XUIClientConfigModal';
-import { EntryConnectionSection } from './EntryConnectionSection';
+import { EntryConnectionSection, type EntryConnectionMode } from './EntryConnectionSection';
 import { RealmTrafficPanel } from './RealmTrafficPanel';
 import { NetworkInterfaceTrafficPanel } from './NetworkInterfaceTrafficPanel';
 
@@ -160,13 +161,12 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
     xui: Boolean(managedConfig?.features?.xui),
     realm: Boolean(managedConfig?.features?.realm),
     haproxy: Boolean(managedConfig?.features?.haproxy),
-    nat: Boolean(managedConfig?.features?.nat),
     port_policy: Boolean(managedConfig?.features?.port_policy || selectedAgent.network_policy?.rules?.length),
   }
   const realmRuleCount = managedConfig?.entry?.port_forwarding?.rules?.length || selectedAgent.entry?.port_forwarding?.rules?.length || 0
-  const natMappingCount = entryConfig.mappings?.filter((mapping) => mapping.use_for_export).length || 0
-  const dockerEnabled = entryConfig.connection?.deployment === 'docker'
-  const natEnabled = featureEnabled.nat || entryConfig.connection?.public_access === 'nat' || entryConfig.connection?.public_access === 'cnix'
+  const connection = normalizeEntryAccess(entryConfig.connection)
+  const mappingCount = (scope: 'public' | 'ix' | 'docker') => entryConfig.mappings?.filter((mapping) => mapping.use_for_export && entryMappingScope(mapping) === scope && (scope !== 'public' || publicMappingIsActive(entryConfig, mapping))).length || 0
+  const dockerBridge = connection.deployment === 'docker' && connection.docker_network === 'bridge'
   const portPolicyCount = managedConfig?.entry?.network_policy?.rules?.length || selectedAgent.entry?.network_policy?.rules?.length || selectedAgent.network_policy?.rules?.length || 0
   const internalNodeCount = overview?.nodes.length ?? selectedAgent.node_count ?? 0
   const internalClientCount = overview?.clients.length ?? selectedAgent.client_count ?? 0
@@ -365,7 +365,6 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
         <FeatureSwitch label="x-ui" checked={featureEnabled.xui} onChange={(checked) => onFeatureChange('xui', checked)} />
         <FeatureSwitch label="Realm" checked={featureEnabled.realm} onChange={(checked) => onFeatureChange('realm', checked)} />
         <FeatureSwitch label="HAProxy" checked={featureEnabled.haproxy} onChange={(checked) => onFeatureChange('haproxy', checked)} />
-        <FeatureSwitch label="NAT" checked={featureEnabled.nat} onChange={(checked) => onFeatureChange('nat', checked)} />
         <FeatureSwitch label="端口限速" checked={featureEnabled.port_policy} onChange={(checked) => onFeatureChange('port_policy', checked)} />
         <Button size="small" type="primary" loading={configSavingSection === 'client'} onClick={() => onSaveManagedConfigSection('client')}>保存功能选择</Button>
       </Space>
@@ -394,7 +393,7 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
   }
 
   const entryFallbackHost = entryConfig.import_domain || selectedAgent.summary.observed_ip || selectedAgent.summary.public_ipv4 || selectedAgent.summary.public_ipv6 || selectedAgent.summary.hostname || ''
-  const renderEntrySection = (mode: 'connection' | 'mappings') => (
+  const renderEntrySection = (mode: EntryConnectionMode) => (
     <EntryConnectionSection
       mode={mode}
       entry={entryConfig}
@@ -497,10 +496,10 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
       ),
     },
     ...routingTabs,
-    ...(canManageConfig && dockerEnabled ? [{
+    ...(canManageConfig && dockerBridge ? [{
       key: 'xui-port-mapping',
-      label: `端口映射 (${natMappingCount})`,
-      children: renderEntrySection('mappings'),
+      label: `Docker 宿主机端口 (${mappingCount('docker')})`,
+      children: renderEntrySection('docker'),
     }] : []),
   ] : []
 
@@ -576,39 +575,30 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
     },
   ] : []
 
-  // Connection metadata is only needed when an extra network boundary exists:
-  // Docker or an external NAT. A native, directly reachable node can use its
-  // reported public address and should not get a standalone connection tab.
-  const connectionContextEnabled = dockerEnabled || natEnabled
-  const natInnerTabs: TabsProps['items'] = [
-    {
-      key: 'nat-connection',
-      label: '连接',
-      children: renderEntrySection('connection'),
-    },
-    {
+  const entryInnerTabs: TabsProps['items'] = [
+    { key: 'nat-connection', label: '连接设置', children: renderEntrySection('connection') },
+    ...(connection.public_access === 'nat' || (connection.public_access !== 'none' && mappingCount('public')) ? [{
       key: 'nat-port-mapping',
-      label: `端口映射 (${natMappingCount})`,
-      children: renderEntrySection('mappings'),
-    },
+      label: `公网端口映射 (${mappingCount('public')})`,
+      children: renderEntrySection('public'),
+    }] : []),
+    ...(connection.ix_enabled ? [{
+      key: 'ix-port-mapping',
+      label: `IX 端口映射 (${mappingCount('ix')})`,
+      children: renderEntrySection('ix'),
+    }] : []),
   ]
-  const natInnerTabKeys = new Set(natInnerTabs.map((item) => String(item?.key || '')))
-  const natInnerActiveKey = natInnerTabKeys.has(activeTabKey) ? activeTabKey : 'nat-connection'
-  const natTabs: TabsProps['items'] = connectionContextEnabled && canManageConfig ? (
-    natEnabled ? [{
-      key: 'nat',
-      label: 'NAT',
-      children: (
-        <Card bordered={false} className="config-section-card">
-          <Tabs activeKey={natInnerActiveKey} onChange={onActiveTabChange} items={natInnerTabs} />
-        </Card>
-      ),
-    }] : [{
-      key: 'entry-connection',
-      label: '连接',
-      children: renderEntrySection('connection'),
-    }]
-  ) : []
+  const entryInnerKeys = new Set(entryInnerTabs.map((item) => item.key))
+  const entryInnerActiveKey = entryInnerKeys.has(activeTabKey) ? activeTabKey : 'nat-connection'
+  const entryTabs: TabsProps['items'] = canManageConfig ? [{
+    key: 'nat',
+    label: '连接与入口',
+    children: (
+      <Card bordered={false} className="config-section-card">
+        <Tabs activeKey={entryInnerActiveKey} onChange={onActiveTabChange} items={entryInnerTabs} />
+      </Card>
+    ),
+  }] : []
 
   const haProxyTabs: TabsProps['items'] = featureEnabled.haproxy ? [
     ...(canManageConfig ? [{
@@ -733,13 +723,13 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
     ...xuiTabs,
     ...realmTabs,
     ...haProxyTabs,
-    ...natTabs,
+    ...entryTabs,
     ...portPolicyTabs,
     ...supportTabs,
   ]
   const effectiveActiveTabKey = featureEnabled.xui && (activeTabKey === 'xui' || xuiInnerTabKeys.has(activeTabKey))
     ? 'xui'
-    : natEnabled && (activeTabKey === 'nat' || natInnerTabKeys.has(activeTabKey) || activeTabKey === 'entry-connection')
+    : canManageConfig && ['nat', 'nat-connection', 'nat-port-mapping', 'ix-port-mapping', 'entry-connection'].includes(activeTabKey)
       ? 'nat'
     : detailTabs.some((item) => item?.key === activeTabKey) ? activeTabKey : 'overview'
   const canShowXUIControls = !restrictedView && featureEnabled.xui
@@ -826,7 +816,7 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
         ) : null}
         <Tabs
           activeKey={effectiveActiveTabKey}
-          onChange={(key) => onActiveTabChange(key === 'xui' ? xuiInnerActiveKey : key === 'nat' ? natInnerActiveKey : key)}
+          onChange={(key) => onActiveTabChange(key === 'xui' ? xuiInnerActiveKey : key === 'nat' ? entryInnerActiveKey : key)}
           items={detailTabs}
         />
       </Card>

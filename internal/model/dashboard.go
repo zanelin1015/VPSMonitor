@@ -36,6 +36,7 @@ type XUIRouteTrace struct {
 
 type XUINodeView struct {
 	ExportEndpoint      *EntryEndpoint `json:"export_endpoint,omitempty"`
+	IXExportEndpoint    *EntryEndpoint `json:"ix_export_endpoint,omitempty"`
 	ID                  int            `json:"id"`
 	Tag                 string         `json:"tag,omitempty"`
 	Remark              string         `json:"remark,omitempty"`
@@ -73,6 +74,7 @@ type XUINodeView struct {
 
 type XUIClientView struct {
 	ExportEndpoint        *EntryEndpoint `json:"export_endpoint,omitempty"`
+	IXExportEndpoint      *EntryEndpoint `json:"ix_export_endpoint,omitempty"`
 	ConfigEnabled         *bool          `json:"config_enabled,omitempty"`
 	ClientID              string         `json:"client_id,omitempty"`
 	InboundID             int            `json:"inbound_id"`
@@ -87,6 +89,8 @@ type XUIClientView struct {
 	Flow                  string         `json:"flow,omitempty"`
 	ImportURL             string         `json:"import_url,omitempty"`
 	ShadowrocketImportURL string         `json:"shadowrocket_import_url,omitempty"`
+	IXImportURL           string         `json:"ix_import_url,omitempty"`
+	IXShadowrocketURL     string         `json:"ix_shadowrocket_import_url,omitempty"`
 	LimitIP               int            `json:"limit_ip,omitempty"`
 	TotalGB               int64          `json:"total_gb,omitempty"`
 	TrafficReset          string         `json:"traffic_reset,omitempty"`

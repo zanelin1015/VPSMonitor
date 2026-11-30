@@ -31,6 +31,13 @@ func (a *App) hydrateRealmForwardTargets(cfg model.ManagedAgentConfig) model.Man
 }
 
 func preferredRealmForwardTargetAddress(agent model.AgentRecord) string {
+	connection := agent.Config.Entry.Connection
+	if connection.PublicAccess == "none" {
+		if connection.HasIX() {
+			return strings.TrimSpace(connection.IXInternalAddress)
+		}
+		return ""
+	}
 	if strings.TrimSpace(agent.Config.Entry.ImportDomain) != "" {
 		return strings.TrimSpace(agent.Config.Entry.ImportDomain)
 	}
@@ -54,8 +61,8 @@ func preferredRealmForwardTargetAddress(agent model.AgentRecord) string {
 	if strings.TrimSpace(agent.PublicIPv6) != "" {
 		return strings.TrimSpace(agent.PublicIPv6)
 	}
-	if strings.TrimSpace(agent.Config.Entry.Connection.IXInternalAddress) != "" {
-		return strings.TrimSpace(agent.Config.Entry.Connection.IXInternalAddress)
+	if connection.HasIX() && strings.TrimSpace(connection.IXInternalAddress) != "" {
+		return strings.TrimSpace(connection.IXInternalAddress)
 	}
 	return strings.TrimSpace(agent.Summary.PublicIPv6)
 }

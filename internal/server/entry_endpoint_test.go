@@ -131,6 +131,17 @@ func TestForwardedOverviewUsesEntryMapping(t *testing.T) {
 			if len(overview.Clients) != 1 || overview.Clients[0].ImportURL != "" || overview.Clients[0].ExportEndpoint.Error == "" {
 				t.Fatal("unconfigured entry should remain visible with blocked export")
 			}
+			entry.SourceAgent.Entry.Connection = model.EntryConnectionConfig{PublicAccess: "none", IXEnabled: true, IXInternalAddress: "10.0.0.12"}
+			overview = &model.XUIOverview{}
+			appendResolvedForwardedClients(overview, context, map[string]int{}, entry)
+			if len(overview.Clients) != 1 || overview.Clients[0].ImportURL != "" || !strings.Contains(overview.Clients[0].IXImportURL, "@10.0.0.12:30001?") ||
+				overview.Nodes[0].IXExportEndpoint.Port != 30001 {
+				t.Fatalf("IX-only forwarding view did not isolate its link: %+v", overview)
+			}
+			publicEntry := resolveForwardPublicEntry(entry.SourceAgent, kind, entry.RuleID, entry.ListenPort, entry.Network, "outer.example.com")
+			if publicEntry.Error == "" || publicEntry.Host != "" || !internalCustomerEntrance(entry.SourceAgent, model.CustomerRouteConfig{Visibility: "public"}) {
+				t.Fatalf("IX-only forwarding got a public entry: %+v", publicEntry)
+			}
 		})
 	}
 }
@@ -155,11 +166,38 @@ func TestRealmSharedNATAddressUsesPort(t *testing.T) {
 	additional.DefaultExport = false
 	additional.ExternalPort = 555
 	entry.Mappings = append(entry.Mappings, additional)
-	if node, ok := realmTargetNode([]model.XUINodeView{{ID: 7, Port: 20001, Protocol: "vless"}}, 555, entry); !ok || node.ID != 7 {
+	if node, ok := realmTargetNode([]model.XUINodeView{{ID: 7, Port: 20001, Protocol: "vless"}}, 555, entry, model.EntryScopePublic); !ok || node.ID != 7 {
 		t.Fatal("non-default entrance must remain usable for existing forwarding")
 	}
-	if !customerTargetPortMatches(entry, 20001, 555) {
+	if !customerTargetPortMatches(entry, 20001, 555, "shared.example.com") {
 		t.Fatal("non-default entrance lost from customer forwarding discovery")
+	}
+}
+
+func TestCustomerPublicEntryCanTraverseAnIXOnlyRelay(t *testing.T) {
+	ixEntry := model.AgentEntryConfig{
+		Connection: model.EntryConnectionConfig{PublicAccess: "none", IXEnabled: true, IXInternalAddress: "10.0.0.12"},
+		Mappings:   []model.AgentEntryMapping{{UseForExport: true, Scope: model.EntryScopeIX, TargetType: "realm", TargetID: "ix-rule", InternalPort: 12255, ExternalPort: 21225, Transport: "tcp"}},
+		PortForwarding: model.RealmForwardConfig{Enabled: true, Backend: "realm", Rules: []model.RealmForwardRule{
+			{ID: "ix-rule", Enabled: true, ListenPort: 12255, TargetAgentID: "backend", TargetPort: 20001},
+		}},
+	}
+	agents := map[string]model.DashboardAgentView{
+		"ix":      {AgentID: "ix", Entry: ixEntry},
+		"backend": {AgentID: "backend"},
+	}
+	if entry, _, found := customerOutermostForwardingEntry("backend", 20001, agents, map[string]struct{}{}); found {
+		t.Fatalf("the IX entry was selected as public: %+v", entry)
+	}
+	agents["cloud"] = model.DashboardAgentView{AgentID: "cloud", Entry: model.AgentEntryConfig{
+		Connection: model.EntryConnectionConfig{PublicAccess: "direct", PublicAddress: "cloud.example.com"},
+		PortForwarding: model.RealmForwardConfig{Enabled: true, Backend: "realm", Rules: []model.RealmForwardRule{
+			{ID: "cloud-rule", Enabled: true, ListenPort: 443, TargetAddress: "10.0.0.12", TargetPort: 21225},
+		}},
+	}}
+	entry, depth, found := customerOutermostForwardingEntry("backend", 20001, agents, map[string]struct{}{})
+	if !found || depth != 2 || entry.Host != "cloud.example.com" || entry.Port != 443 || entry.Error != "" {
+		t.Fatalf("the public relay was not selected through the IX hop: depth=%d found=%t %+v", depth, found, entry)
 	}
 }
 
@@ -173,5 +211,13 @@ func TestHAProxyTargetUsesMappedRealmEndpoint(t *testing.T) {
 	target, err := hydrateHAProxyRealmTarget("outer", "rule", "primary", model.HAProxyRealmTarget{AgentID: "relay", RealmRuleID: "r1"}, agents)
 	if err != nil || target.Address != "realm.example.com" || target.Port != 333 {
 		t.Fatalf("HAProxy retained the internal endpoint: %+v %v", target, err)
+	}
+	relay := agents["relay"]
+	relay.Config.Entry.Connection = model.EntryConnectionConfig{PublicAccess: "none", IXEnabled: true, IXInternalAddress: "10.0.0.12"}
+	relay.Config.Entry.Mappings = []model.AgentEntryMapping{{UseForExport: true, Scope: model.EntryScopeIX, TargetType: "realm", TargetID: "r1", InternalPort: 20001, ExternalPort: 31225, Transport: "both"}}
+	agents["relay"] = relay
+	target, err = hydrateHAProxyRealmTarget("outer", "rule", "primary", model.HAProxyRealmTarget{AgentID: "relay", RealmRuleID: "r1"}, agents)
+	if err != nil || target.Address != "10.0.0.12" || target.Port != 31225 {
+		t.Fatalf("HAProxy did not resolve the IX-only Realm entry: %+v %v", target, err)
 	}
 }

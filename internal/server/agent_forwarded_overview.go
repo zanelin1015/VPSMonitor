@@ -105,6 +105,10 @@ func appendForwardedImportURLsWithContext(agentID string, overview *model.XUIOve
 	if !ok {
 		return
 	}
+	noteHost := firstNonEmptyString(sourceAgent.AgentName, sourceAgent.AgentID)
+	if sourceAgent.Entry.Connection.HasIX() {
+		noteHost = firstNonEmptyString(sourceAgent.Entry.Connection.IXInternalAddress, noteHost)
+	}
 	added := 0
 	forwardedNodes := make(map[string]int)
 	for index, node := range overview.Nodes {
@@ -123,9 +127,6 @@ func appendForwardedImportURLsWithContext(agentID string, overview *model.XUIOve
 			continue
 		}
 		host := customerRealmSourceHost(sourceAgent, rule)
-		if host == "" {
-			continue
-		}
 		added += appendResolvedForwardedClients(overview, context, forwardedNodes, forwardedXUIEntry{
 			ForwardType: "realm",
 			RuleID:      rule.ID,
@@ -141,7 +142,7 @@ func appendForwardedImportURLsWithContext(agentID string, overview *model.XUIOve
 			InboundName: func(client model.XUIClientView) string {
 				return realmForwardedInboundRemark(sourceAgent, context.agentMap[resolution.FinalAgentID], rule, client)
 			},
-			RouteNote: realmForwardResolutionNote(host, rule.ListenPort, resolution, context.agentMap),
+			RouteNote: realmForwardResolutionNote(firstNonEmptyString(host, noteHost), rule.ListenPort, resolution, context.agentMap),
 		})
 	}
 	for _, rule := range sourceAgent.Entry.HAProxy.Rules {
@@ -153,9 +154,6 @@ func appendForwardedImportURLsWithContext(agentID string, overview *model.XUIOve
 			continue
 		}
 		host := customerHAProxySourceHost(sourceAgent, rule)
-		if host == "" {
-			continue
-		}
 		resolution := paths[0].Resolution
 		added += appendResolvedForwardedClients(overview, context, forwardedNodes, forwardedXUIEntry{
 			ForwardType: "haproxy",
@@ -172,7 +170,7 @@ func appendForwardedImportURLsWithContext(agentID string, overview *model.XUIOve
 			InboundName: func(client model.XUIClientView) string {
 				return haProxyForwardedInboundRemark(sourceAgent, context.agentMap[resolution.FinalAgentID], rule, client)
 			},
-			RouteNote: haProxyForwardResolutionNote(host, rule.ListenPort, resolution, context.agentMap),
+			RouteNote: haProxyForwardResolutionNote(firstNonEmptyString(host, noteHost), rule.ListenPort, resolution, context.agentMap),
 		})
 	}
 	if added > 0 {
@@ -195,25 +193,38 @@ func appendResolvedForwardedClients(overview *model.XUIOverview, context forward
 	if targetOverview == nil || entry.ListenPort <= 0 {
 		return 0
 	}
-	endpoint := model.ResolveEntryEndpoint(entry.SourceAgent.Entry, model.EntryTarget{Type: entry.ForwardType, ID: entry.RuleID, Port: entry.ListenPort, Transport: forwardEntryTransport(entry.Network)}, customerForwardSourceHost(entry.SourceAgent, entry.Listen))
+	target := model.EntryTarget{Type: entry.ForwardType, ID: entry.RuleID, Port: entry.ListenPort, Transport: forwardEntryTransport(entry.Network)}
+	endpoint := model.ResolveEntryEndpoint(entry.SourceAgent.Entry, target, customerForwardSourceHost(entry.SourceAgent, entry.Listen))
+	var ixEndpoint *model.EntryEndpoint
+	if entry.SourceAgent.Entry.Connection.HasIX() {
+		ix := model.ResolveIXEntryEndpoint(entry.SourceAgent.Entry, target)
+		ixEndpoint = &ix
+	}
 	added := 0
 	for _, client := range targetOverview.Clients {
 		if !realmClientMatchesNode(client, entry.Resolution.FinalNode) {
 			continue
 		}
-		sourceURL := firstNonEmptyString(client.ImportURL, context.templateURLs[targetAgentID][customerAssignmentKey(targetAgentID, client.InboundID, client.Email)])
+		sourceURL := firstNonEmptyString(client.ImportURL, client.IXImportURL, context.templateURLs[targetAgentID][customerAssignmentKey(targetAgentID, client.InboundID, client.Email)])
 		sourceClient := client
 		sourceClient.ExportEndpoint = &endpoint
+		sourceClient.IXExportEndpoint = ixEndpoint
 		sourceClient.ImportURL = ""
 		sourceClient.ShadowrocketImportURL = ""
+		sourceClient.IXImportURL = ""
+		sourceClient.IXShadowrocketURL = ""
+		importName := ""
+		if strings.EqualFold(entry.ForwardType, "realm") {
+			importName = realmForwardedImportName(entry, client, context.agentMap)
+		}
+		shadowURL := firstNonEmptyString(client.ShadowrocketImportURL, client.IXShadowrocketURL, model.ShadowrocketImportURL(sourceURL, context.xrayVersions[targetAgentID]))
 		if endpoint.Error == "" {
-			importName := ""
-			if strings.EqualFold(entry.ForwardType, "realm") {
-				importName = realmForwardedImportName(entry, client, context.agentMap)
-			}
 			sourceClient.ImportURL = rewriteCustomerImportURLWithName(sourceURL, endpoint.Address, endpoint.Port, importName)
-			shadowURL := firstNonEmptyString(client.ShadowrocketImportURL, model.ShadowrocketImportURL(sourceURL, context.xrayVersions[targetAgentID]))
 			sourceClient.ShadowrocketImportURL = rewriteCustomerImportURLWithName(shadowURL, endpoint.Address, endpoint.Port, importName)
+		}
+		if ixEndpoint != nil && ixEndpoint.Error == "" {
+			sourceClient.IXImportURL = rewriteCustomerImportURLWithName(sourceURL, ixEndpoint.Address, ixEndpoint.Port, importName)
+			sourceClient.IXShadowrocketURL = rewriteCustomerImportURLWithName(shadowURL, ixEndpoint.Address, ixEndpoint.Port, importName)
 		}
 		sourceClient.InboundID = entry.ListenPort
 		sourceClient.InboundTag = entry.InboundTag(client)
@@ -296,9 +307,7 @@ func findRealmTargetAgentID(rule model.RealmForwardRule, agentMap map[string]mod
 			if !mapping.UseForExport {
 				continue
 			}
-			single := agent.Entry
-			single.Mappings = []model.AgentEntryMapping{mapping}
-			endpoint := model.ResolveEntryEndpoint(single, model.EntryTarget{Type: mapping.TargetType, ID: mapping.TargetID, Port: mapping.InternalPort, Transport: mapping.Transport}, "")
+			endpoint := model.ResolveMappedEntryEndpoint(agent.Entry, mapping, model.EntryTarget{Type: mapping.TargetType, ID: mapping.TargetID, Port: mapping.InternalPort, Transport: mapping.Transport})
 			if endpoint.Error == "" && endpoint.Port == rule.TargetPort && strings.EqualFold(normalizeCustomerShareHost(endpoint.Address), normalizeCustomerShareHost(rule.TargetAddress)) {
 				mappedMatches = append(mappedMatches, agent.AgentID)
 				break
@@ -381,6 +390,7 @@ func forwardedNodeView(client model.XUIClientView, entry forwardedXUIEntry) mode
 	route.Note = firstNonEmptyString(entry.RouteNote, route.Note)
 	return model.XUINodeView{
 		ExportEndpoint:        client.ExportEndpoint,
+		IXExportEndpoint:      client.IXExportEndpoint,
 		ID:                    entry.ListenPort,
 		Tag:                   client.InboundTag,
 		Remark:                firstNonEmptyString(client.InboundRemark, client.InboundTag),

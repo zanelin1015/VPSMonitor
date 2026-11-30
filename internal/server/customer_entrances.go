@@ -48,7 +48,7 @@ func agentHasPurpose(agent model.DashboardAgentView, purpose string) bool {
 }
 
 func internalCustomerEntrance(agent model.DashboardAgentView, publication model.CustomerRouteConfig) bool {
-	return publication.Visibility == "internal" ||
+	return agent.Entry.Connection.PublicAccess == "none" || publication.Visibility == "internal" ||
 		(publication.Visibility != "public" && agentHasPurpose(agent, model.AgentPurposeIXRelay) &&
 			!agentHasPurpose(agent, "domestic_entry") && !agentHasPurpose(agent, "optimized_relay"))
 }
@@ -113,7 +113,7 @@ func decorateCustomerEntrance(link *model.CustomerLinkView, assignment model.Cus
 	}
 	directXray := configured.kind == "" && (agentHasPurpose(agent, "xray_line") ||
 		agentHasPurpose(agent, "residential_exit") || agentHasPurpose(agent, "datacenter_exit"))
-	if !directXray && internalCustomerEntrance(agent, configured.publication) {
+	if agent.Entry.Connection.PublicAccess == "none" || !directXray && internalCustomerEntrance(agent, configured.publication) {
 		return false
 	}
 	if configured.kind == "" {

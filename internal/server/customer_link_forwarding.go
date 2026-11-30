@@ -91,7 +91,7 @@ func customerOutermostForwardingEntry(
 			realmRules = nil
 		}
 		for _, rule := range realmRules {
-			if !rule.Enabled || rule.ListenPort <= 0 || !customerTargetPortMatches(targetAgent.Entry, targetPort, rule.TargetPort) {
+			if !rule.Enabled || rule.ListenPort <= 0 || !customerTargetPortMatches(targetAgent.Entry, targetPort, rule.TargetPort, rule.TargetAddress) {
 				continue
 			}
 			if !customerRealmRuleTargetsAgent(rule, targetAgentID, targetAddresses) {
@@ -102,6 +102,8 @@ func customerOutermostForwardingEntry(
 			if upstream, upstreamDepth, found := customerOutermostForwardingEntry(sourceAgentID, rule.ListenPort, agentMap, visited); found {
 				candidate = upstream
 				depth += upstreamDepth
+			} else if sourceAgent.Entry.Connection.PublicAccess == "none" {
+				continue
 			}
 			if depth > bestDepth {
 				best = candidate
@@ -118,6 +120,8 @@ func customerOutermostForwardingEntry(
 			if upstream, upstreamDepth, found := customerOutermostForwardingEntry(sourceAgentID, rule.ListenPort, agentMap, visited); found {
 				candidate = upstream
 				depth += upstreamDepth
+			} else if sourceAgent.Entry.Connection.PublicAccess == "none" {
+				continue
 			}
 			if depth > bestDepth {
 				best = candidate
@@ -138,7 +142,7 @@ func haProxyRuleListeningOnPort(rules []model.HAProxyRule, port int) (model.HAPr
 	return model.HAProxyRule{}, false
 }
 
-func customerTargetPortMatches(entry model.AgentEntryConfig, internalPort, destinationPort int) bool {
+func customerTargetPortMatches(entry model.AgentEntryConfig, internalPort, destinationPort int, destinationHost string) bool {
 	if internalPort == destinationPort {
 		return true
 	}
@@ -146,7 +150,7 @@ func customerTargetPortMatches(entry model.AgentEntryConfig, internalPort, desti
 		if !m.UseForExport || m.InternalPort != internalPort {
 			continue
 		}
-		if entryTargetMatchesPublicPort(entry, model.EntryTarget{Type: m.TargetType, ID: m.TargetID, Port: internalPort, Transport: m.Transport}, destinationPort) {
+		if entryTargetMatchesPort(entry, model.EntryTarget{Type: m.TargetType, ID: m.TargetID, Port: internalPort, Transport: m.Transport}, destinationPort, realmDestinationScope(entry, destinationHost)) {
 			return true
 		}
 	}
@@ -155,7 +159,7 @@ func customerTargetPortMatches(entry model.AgentEntryConfig, internalPort, desti
 
 func customerHAProxyRuleTargetsMappedEndpoint(rule model.HAProxyRule, agentID string, port int, entry model.AgentEntryConfig) bool {
 	for _, target := range append([]model.HAProxyRealmTarget{rule.Primary}, rule.Backups...) {
-		if strings.EqualFold(strings.TrimSpace(target.AgentID), agentID) && customerTargetPortMatches(entry, port, target.Port) {
+		if strings.EqualFold(strings.TrimSpace(target.AgentID), agentID) && customerTargetPortMatches(entry, port, target.Port, target.Address) {
 			return true
 		}
 	}
@@ -189,6 +193,9 @@ func customerRealmRuleTargetsAgent(rule model.RealmForwardRule, targetAgentID st
 func customerAgentAddressSet(agent model.DashboardAgentView) map[string]struct{} {
 	values := append([]string{}, agent.Entry.Addresses...)
 	values = append(values, agent.Entry.ImportDomain, agent.Entry.Connection.PublicAddress)
+	if agent.Entry.Connection.HasIX() {
+		values = append(values, agent.Entry.Connection.IXInternalAddress)
+	}
 	for _, mapping := range agent.Entry.Mappings {
 		values = append(values, mapping.Address)
 	}
@@ -213,6 +220,9 @@ func customerHAProxySourceHost(agent model.DashboardAgentView, rule model.HAProx
 }
 
 func customerForwardSourceHost(agent model.DashboardAgentView, listenAddress string) string {
+	if agent.Entry.Connection.PublicAccess == "none" {
+		return ""
+	}
 	for _, candidate := range []string{agent.Entry.Connection.PublicAddress, agent.Entry.ImportDomain} {
 		if host := normalizeCustomerShareHost(candidate); host != "" && !isWildcardListenAddress(host) {
 			return host

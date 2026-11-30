@@ -3,11 +3,16 @@ import type { ConfigSectionKey } from './appHelperTypes'
 import { DEFAULT_COST_CURRENCY } from './currency'
 import { normalizeRenewalConfig } from './appHelpersBilling'
 import { parseAddressInput, parseTagInput } from './appHelpersTags'
+import { normalizeEntryAccess } from './entryConnection'
 
 export function normalizeEntryConfig(config?: AgentEntryConfig): AgentEntryConfig {
   return {
     classification: config?.classification,
-    connection: { ...(config?.connection || {}), public_address: (config?.connection?.public_address || "").trim() },
+    connection: normalizeEntryAccess({
+      ...config?.connection,
+      public_address: (config?.connection?.public_address || '').trim(),
+      ix_internal_address: config?.connection?.ix_internal_address?.trim(),
+    }),
     addresses: parseAddressInput((config?.addresses || []).join('\n')),
     import_domain: normalizeImportDomain(config?.import_domain),
     mappings: (config?.mappings || []).map((mapping) => ({
@@ -167,7 +172,7 @@ export function configSectionLabel(section: ConfigSectionKey): string {
     case 'xui':
       return 'X-UI 配置'
     case 'entry':
-      return '连接与端口'
+      return '连接与入口'
   }
 }
 

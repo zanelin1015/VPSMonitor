@@ -97,7 +97,11 @@ func hydrateHAProxyRealmTarget(sourceAgentID, ruleLabel, targetLabel string, tar
 		return target, fmt.Errorf("HAProxy %s 的%s引用了仅 UDP 的 Realm 规则，HAProxy 主备仅支持 TCP", ruleLabel, targetLabel)
 	}
 	address := preferredRealmForwardTargetAddress(agent)
-	endpoint := model.ResolveEntryEndpoint(agent.Config.Entry, model.EntryTarget{Type: "realm", ID: realmRule.ID, Port: realmRule.ListenPort, Transport: "tcp"}, address)
+	listener := model.EntryTarget{Type: "realm", ID: realmRule.ID, Port: realmRule.ListenPort, Transport: "tcp"}
+	endpoint := model.ResolveEntryEndpoint(agent.Config.Entry, listener, address)
+	if realmDestinationScope(agent.Config.Entry, target.Address) == model.EntryScopeIX {
+		endpoint = model.ResolveIXEntryEndpoint(agent.Config.Entry, listener)
+	}
 	if endpoint.Error != "" {
 		return target, fmt.Errorf("HAProxy %s 的%s Client %q：%s", ruleLabel, targetLabel, firstNonEmptyString(agent.AgentName, agent.AgentID), endpoint.Error)
 	}

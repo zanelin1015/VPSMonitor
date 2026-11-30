@@ -87,12 +87,15 @@ func (a *App) handleAgentNetworkTest(w http.ResponseWriter, r *http.Request, age
 
 func agentNetworkTestTarget(agent model.AgentRecord, summary model.VPSSummary) string {
 	entry := agent.Config.Entry
+	if entry.Connection.PublicAccess == "none" {
+		return ""
+	}
 	if host := normalizeNetworkTestHost(entry.Connection.PublicAddress); host != "" {
 		return host
 	}
 	var mappedHost string
 	for _, mapping := range entry.Mappings {
-		if !mapping.UseForExport || !mapping.DefaultExport {
+		if !mapping.UseForExport || mapping.ExportScope() != model.EntryScopePublic || !mapping.DefaultExport {
 			continue
 		}
 		host := normalizeNetworkTestHost(mapping.Address)

@@ -265,8 +265,13 @@ func normalizeInbounds(rawInbounds []map[string]any, rules []routeRule, defaultO
 			obfsPassword:        streamMeta.obfsPassword,
 		}
 		record.view.ClientCount = len(record.clients)
-		endpoint := model.ResolveEntryEndpoint(entry, model.EntryTarget{Type: "xui", ID: strconv.Itoa(record.view.ID), Port: record.view.Port, Transport: model.XUIEntryTransport(record.view)}, importHost)
+		target := model.EntryTarget{Type: "xui", ID: strconv.Itoa(record.view.ID), Port: record.view.Port, Transport: model.XUIEntryTransport(record.view)}
+		endpoint := model.ResolveEntryEndpoint(entry, target, importHost)
 		record.view.ExportEndpoint = &endpoint
+		if entry.Connection.HasIX() {
+			ixEndpoint := model.ResolveIXEntryEndpoint(entry, target)
+			record.view.IXExportEndpoint = &ixEndpoint
+		}
 		record.view.OnlineCount = countOnlineClients(record.clientStats, snapshot.ReportedAt)
 		record.view.Route = resolveRoute("", record.view.Tag, rules, defaultOutboundTag, globalRuleIndexes)
 		result = append(result, record)
@@ -296,8 +301,15 @@ func normalizeClients(inbounds []inboundRecord, rules []routeRule, defaultOutbou
 			}
 
 			importURL := buildSingleNodeImportURL(inbound, cfg)
+			var ixImportURL string
+			if inbound.view.IXExportEndpoint != nil {
+				ixInbound := inbound
+				ixInbound.view.ExportEndpoint = inbound.view.IXExportEndpoint
+				ixImportURL = buildSingleNodeImportURL(ixInbound, cfg)
+			}
 			clients = append(clients, model.XUIClientView{
 				ExportEndpoint:        inbound.view.ExportEndpoint,
+				IXExportEndpoint:      inbound.view.IXExportEndpoint,
 				ConfigEnabled:         &cfg.enable,
 				ClientID:              cfg.authUUID,
 				InboundID:             inbound.view.ID,
@@ -312,6 +324,8 @@ func normalizeClients(inbounds []inboundRecord, rules []routeRule, defaultOutbou
 				Flow:                  cfg.flow,
 				ImportURL:             importURL,
 				ShadowrocketImportURL: model.ShadowrocketImportURL(importURL, inbound.xrayVersion),
+				IXImportURL:           ixImportURL,
+				IXShadowrocketURL:     model.ShadowrocketImportURL(ixImportURL, inbound.xrayVersion),
 				LimitIP:               cfg.limitIP,
 				TotalGB:               cfg.totalGB,
 				TrafficReset:          cfg.trafficReset,

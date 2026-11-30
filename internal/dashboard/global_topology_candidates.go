@@ -586,6 +586,9 @@ func collectAgentIPs(overview *model.XUIOverview) []string {
 
 func collectEntryDomains(entry model.AgentEntryConfig) []string {
 	result := make([]string, 0, len(entry.Addresses)+len(entry.Mappings)+1)
+	if entry.Connection.HasIX() && normalizeIP(extractEndpointHost(entry.Connection.IXInternalAddress)) == "" {
+		result = append(result, entry.Connection.IXInternalAddress)
+	}
 	if normalizeIP(extractEndpointHost(entry.Connection.PublicAddress)) == "" {
 		result = append(result, entry.Connection.PublicAddress)
 	}
@@ -607,6 +610,11 @@ func collectEntryDomains(entry model.AgentEntryConfig) []string {
 
 func collectEntryIPs(entry model.AgentEntryConfig) []string {
 	result := make([]string, 0, len(entry.Addresses)+len(entry.Mappings)+1)
+	if entry.Connection.HasIX() {
+		if ip := normalizeIP(extractEndpointHost(entry.Connection.IXInternalAddress)); ip != "" {
+			result = append(result, ip)
+		}
+	}
 	if ip := normalizeIP(extractEndpointHost(entry.Connection.PublicAddress)); ip != "" {
 		result = append(result, ip)
 	}
@@ -636,9 +644,7 @@ func exportEntryMappingsForTarget(entry model.AgentEntryConfig, target model.Ent
 			continue
 		}
 		// Topology considers every valid entrance; user exports select one default.
-		single := entry
-		single.Mappings = []model.AgentEntryMapping{mapping}
-		endpoint := model.ResolveEntryEndpoint(single, target, "")
+		endpoint := model.ResolveMappedEntryEndpoint(entry, mapping, target)
 		if endpoint.Error == "" {
 			result = append(result, model.TopologyEntryMapping{Address: endpoint.Address, ExternalPort: endpoint.Port, InternalPort: target.Port, Protocol: protocol, ResolvedIPs: resolver.lookupHost(endpoint.Address)})
 		}

@@ -5,7 +5,7 @@ import type { ColumnsType } from 'antd/es/table'
 import type { GlobalDashboardView, TopologyLinkView, XUIClientView, XUILocalCertificate, XUINodeView } from '../types'
 import { nodeElementId } from '../lib/appHelpers'
 
-export type AgentFeatureKey = 'xui' | 'realm' | 'haproxy' | 'nat' | 'port_policy'
+export type AgentFeatureKey = 'xui' | 'realm' | 'haproxy' | 'port_policy'
 
 export type RealmForwardNodeView = XUINodeView & {
   realm_target_agent_id?: string
@@ -282,7 +282,12 @@ export function renderNodeClientHierarchySections(
               scroll={{ x: scrollX }}
               rowClassName={() => (selectedNodeAnchor === anchor ? 'node-row-selected' : '')}
             />
-            {node.export_endpoint && <div style={{ padding: '10px 8px 0' }}><Typography.Text type={node.export_endpoint.error ? 'warning' : 'secondary'}>{node.export_endpoint.error ? `暂不可导出：${node.export_endpoint.error}` : `对外连接：${formatEntryEndpoint(node.export_endpoint)}`}</Typography.Text></div>}
+            {node.export_endpoint && node.export_endpoint.error !== '未启用公网入口' && <div style={{ padding: '10px 8px 0' }}>
+              <Typography.Text type={node.export_endpoint.error ? 'warning' : 'secondary'}>公网入口 · {node.export_endpoint.error || formatEntryEndpoint(node.export_endpoint)}</Typography.Text>
+            </div>}
+            {node.ix_export_endpoint && <div style={{ padding: '10px 8px 0' }}>
+              <Typography.Text type={node.ix_export_endpoint.error ? 'warning' : 'secondary'}>IX 入口 · {node.ix_export_endpoint.error || formatEntryEndpoint(node.ix_export_endpoint)}</Typography.Text>
+            </div>}
           </Card>
         )
       })}

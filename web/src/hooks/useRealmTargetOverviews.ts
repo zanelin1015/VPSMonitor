@@ -54,7 +54,7 @@ export function useRealmTargetOverviews(
         return rule
       }
       const agent = agents.find((item) => item.agent_id === rule.target_agent_id)
-      const option = realmForwardTargetPortOptions(agent, targetOverviews[rule.target_agent_id])[0]
+      const option = realmForwardTargetPortOptions(agent, targetOverviews[rule.target_agent_id], rule.target_address)[0]
       if (!option) {
         return rule
       }

@@ -26,6 +26,33 @@ try {
   }
   assert.equal(lib.validateEntryConnection({ ...entry, connection: { ...entry.connection, public_access: 'cnix', ix_internal_address: '10.0.0.12' } }), '')
   assert.match(lib.validateEntryConnection({ ...entry, connection: { ...entry.connection, public_access: 'cnix', ix_internal_address: 'https://10.0.0.12/path' } }), /IX 内网入口/)
+  for (const [public_access, ix_enabled, label] of [
+    ['none', false, '无对外入口'],
+    ['direct', false, '公网直连'],
+    ['nat', false, '公网 NAT'],
+    ['none', true, '仅 IX'],
+    ['direct', true, '公网直连 + IX'],
+    ['nat', true, '公网 NAT + IX'],
+  ]) {
+    assert.equal(lib.entryAccessLabel({ public_access, ix_enabled }), label)
+  }
+  const ixTarget = { type: 'realm', id: 'hk-ss', port: 12255, transport: 'both' }
+  const ixEntry = { connection: { public_access: 'none', ix_enabled: true, ix_internal_address: '10.0.0.12' } }
+  assert.equal(lib.formatEntryEndpoint(lib.resolveEntryEndpoint(ixEntry, ixTarget, '', 'ix')), '10.0.0.12:12255')
+  assert.match(lib.resolveEntryEndpoint(ixEntry, ixTarget, 'retained.example.com').error, /未启用公网入口/)
+  const mixedEntry = { ...ixEntry, connection: { ...ixEntry.connection, public_access: 'nat', public_address: 'nat.example.com' }, mappings: [
+    { scope: 'public', use_for_export: true, target_type: 'realm', target_id: 'hk-ss', internal_port: 12255, external_port: 31225, transport: 'both' },
+    { scope: 'ix', use_for_export: true, target_type: 'realm', target_id: 'hk-ss', internal_port: 12255, external_port: 21225, transport: 'both' },
+  ] }
+  assert.equal(lib.formatEntryEndpoint(lib.resolveEntryEndpoint(mixedEntry, ixTarget)), 'nat.example.com:31225')
+  assert.equal(lib.formatEntryEndpoint(lib.resolveEntryEndpoint(mixedEntry, ixTarget, '', 'ix')), '10.0.0.12:21225')
+  const directEntry = { ...mixedEntry, connection: { ...mixedEntry.connection, public_access: 'direct', public_address: 'direct.example.com' } }
+  directEntry.mappings = mixedEntry.mappings.map((mapping) => ({ ...mapping, address: 'old-nat.example.com' }))
+  assert.equal(lib.formatEntryEndpoint(lib.resolveEntryEndpoint(directEntry, ixTarget)), 'direct.example.com:12255')
+  const ixRelay = { agent_id: 'ix', entry: { ...mixedEntry, port_forwarding: { rules: [{ id: 'hk-ss', listen_port: 12255, name: 'HK-SS', network: 'both' }] } } }
+  assert.equal(helpers.realmForwardTargetPortOptions(ixRelay, undefined, '10.0.0.12')[0].port, 21225)
+  assert.deepEqual(config.normalizeEntryConfig({ connection: { public_access: 'cnix', ix_internal_address: ' 10.0.0.12 ' } }).connection,
+    { public_access: 'nat', public_address: '', ix_enabled: true, ix_internal_address: '10.0.0.12' })
   const realmTarget = { agent_id: 'relay', entry: { port_forwarding: { rules: [{ enabled: true, name: 'B -> C', listen_port: 20002 }] } }, summary: {} }
   const realmOptions = helpers.realmForwardTargetPortOptions(realmTarget, { nodes: [{ id: 7, remark: 'C 节点', port: 15601, enabled: true }], clients: [], outbounds: [], routing_rules: [], certificates: [], agent_id: 'relay', reported_at: '', collected_at: '', summary: {}, node_count: 1, client_count: 0, online_client_count: 0 })
   assert.equal(realmOptions[0].port, 20002, 'relay target should prefer its Realm listener')

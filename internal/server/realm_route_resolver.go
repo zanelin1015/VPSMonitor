@@ -52,8 +52,10 @@ func resolveRealmForwardTarget(
 		}
 		visited[targetKey] = struct{}{}
 
+		targetAgent := agentMap[targetAgentID]
+		scope := realmDestinationScope(targetAgent.Entry, currentRule.TargetAddress)
 		if targetOverview := overviewByAgent[targetAgentID]; targetOverview != nil {
-			if node, ok := realmTargetNode(targetOverview.Nodes, currentRule.TargetPort, agentMap[targetAgentID].Entry); ok {
+			if node, ok := realmTargetNode(targetOverview.Nodes, currentRule.TargetPort, targetAgent.Entry, scope); ok {
 				resolution.Resolved = true
 				resolution.FinalAgentID = targetAgentID
 				resolution.FinalPort = currentRule.TargetPort
@@ -62,24 +64,21 @@ func resolveRealmForwardTarget(
 			}
 		}
 
-		targetAgent, ok := agentMap[targetAgentID]
-		if !ok {
-			resolution.UnresolvedReason = "Realm target Client is not present in the current dashboard"
-			return resolution
-		}
 		if !realmForwardingActive(targetAgent.Entry.PortForwarding) {
 			resolution.UnresolvedReason = fmt.Sprintf("%s has Realm forwarding disabled", firstNonEmptyString(targetAgent.AgentName, targetAgentID))
 			return resolution
 		}
-		nextRule, ok := realmRuleListeningOnPort(targetAgent.Entry.PortForwarding.Rules, currentRule.TargetPort)
-		if !ok {
-			for _, candidate := range targetAgent.Entry.PortForwarding.Rules {
-				if candidate.Enabled && entryTargetMatchesPublicPort(targetAgent.Entry, model.EntryTarget{Type: "realm", ID: candidate.ID, Port: candidate.ListenPort, Transport: forwardEntryTransport(candidate.Network)}, currentRule.TargetPort) {
-					nextRule = candidate
-					ok = true
-					break
-				}
+		var nextRule model.RealmForwardRule
+		var ok bool
+		for _, candidate := range targetAgent.Entry.PortForwarding.Rules {
+			target := model.EntryTarget{Type: "realm", ID: candidate.ID, Port: candidate.ListenPort, Transport: forwardEntryTransport(candidate.Network)}
+			if candidate.Enabled && entryTargetMatchesPort(targetAgent.Entry, target, currentRule.TargetPort, scope) {
+				nextRule, ok = candidate, true
+				break
 			}
+		}
+		if !ok {
+			nextRule, ok = realmRuleListeningOnPort(targetAgent.Entry.PortForwarding.Rules, currentRule.TargetPort)
 		}
 		if !ok {
 			resolution.UnresolvedReason = fmt.Sprintf("%s:%d is neither an x-ui inbound nor an enabled Realm listener", firstNonEmptyString(targetAgent.AgentName, targetAgentID), currentRule.TargetPort)
@@ -110,16 +109,27 @@ func realmRuleListeningOnPort(rules []model.RealmForwardRule, port int) (model.R
 	return model.RealmForwardRule{}, false
 }
 
-func realmTargetNode(nodes []model.XUINodeView, port int, entries ...model.AgentEntryConfig) (model.XUINodeView, bool) {
-	for _, entry := range entries {
-		for _, node := range nodes {
-			if entryTargetMatchesPublicPort(entry, model.EntryTarget{Type: "xui", ID: strconv.Itoa(node.ID), Port: node.Port, Transport: model.XUIEntryTransport(node)}, port) {
-				return node, true
-			}
+func realmDestinationScope(entry model.AgentEntryConfig, host string) string {
+	c := entry.Connection
+	ixHost := normalizeCustomerShareHost(c.IXInternalAddress)
+	if c.HasIX() && (c.PublicAccess == "none" || ixHost != "" && strings.EqualFold(normalizeCustomerShareHost(host), ixHost)) {
+		return model.EntryScopeIX
+	}
+	return model.EntryScopePublic
+}
+
+func realmTargetNode(nodes []model.XUINodeView, port int, entry model.AgentEntryConfig, scope string) (model.XUINodeView, bool) {
+	for _, node := range nodes {
+		if entryTargetMatchesPort(entry, model.EntryTarget{Type: "xui", ID: strconv.Itoa(node.ID), Port: node.Port, Transport: model.XUIEntryTransport(node)}, port, scope) {
+			return node, true
 		}
 	}
 	for _, node := range nodes {
-		if node.ExportEndpoint != nil && node.ExportEndpoint.Error == "" && node.ExportEndpoint.Port == port {
+		endpoint := node.ExportEndpoint
+		if scope == model.EntryScopeIX {
+			endpoint = node.IXExportEndpoint
+		}
+		if endpoint != nil && endpoint.Error == "" && endpoint.Port == port {
 			return node, true
 		}
 	}
@@ -136,22 +146,26 @@ func realmTargetNode(nodes []model.XUINodeView, port int, entries ...model.Agent
 	return model.XUINodeView{}, false
 }
 
-func entryTargetMatchesPublicPort(entry model.AgentEntryConfig, target model.EntryTarget, port int) bool {
-	if model.ValidateEntryConnection(entry) != nil {
-		return false
-	}
+func entryTargetMatchesPort(entry model.AgentEntryConfig, target model.EntryTarget, port int, scope string) bool {
 	for _, mapping := range entry.Mappings {
 		if !mapping.UseForExport || mapping.TargetType != target.Type || mapping.TargetID != target.ID {
 			continue
 		}
-		single := entry
-		single.Mappings = []model.AgentEntryMapping{mapping}
-		endpoint := model.ResolveEntryEndpoint(single, target, "")
+		if mapping.ExportScope() != scope {
+			continue
+		}
+		endpoint := model.ResolveMappedEntryEndpoint(entry, mapping, target)
 		if endpoint.Error == "" && endpoint.Port == port {
 			return true
 		}
 	}
-	return false
+	var endpoint model.EntryEndpoint
+	if scope == model.EntryScopeIX {
+		endpoint = model.ResolveIXEntryEndpoint(entry, target)
+	} else {
+		endpoint = model.ResolveEntryEndpoint(entry, target, entry.ImportDomain)
+	}
+	return endpoint.Error == "" && endpoint.Mapped && endpoint.Port == port
 }
 
 func realmClientMatchesNode(client model.XUIClientView, node model.XUINodeView) bool {

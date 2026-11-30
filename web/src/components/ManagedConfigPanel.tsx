@@ -220,10 +220,11 @@ export function ManagedConfigPanel(props: ConfigPanelProps) {
   const selectPortForwardTargetAgent = (index: number, agentID: string) => {
     const agent = agents.find((item) => item.agent_id === agentID)
     const addressOptions = realmForwardAddressOptions(agent)
-    const portOption = realmForwardTargetPortOptions(agent, realmTargetOverviews[agentID])[0]
+    const targetAddress = addressOptions[0]?.value || bestAgentAddress(agent) || ''
+    const portOption = realmForwardTargetPortOptions(agent, realmTargetOverviews[agentID], targetAddress)[0]
     updatePortForwardRule(index, {
       target_agent_id: agentID,
-      target_address: addressOptions[0]?.value || bestAgentAddress(agent) || '',
+      target_address: targetAddress,
       target_port: portOption?.port || 0,
       target_port_mode: 'auto',
     })
@@ -511,7 +512,7 @@ export function ManagedConfigPanel(props: ConfigPanelProps) {
           ) : null}
           <Col xs={24} md={8}>
             <Text type="secondary">Docker 配置说明</Text>
-            <div className="muted-line">Bridge 网络需要在 X-UI 页的“端口映射”中登记服务器端口；Host 网络无需额外映射。</div>
+            <div className="muted-line">Bridge 网络的映射在「X-UI → Docker 宿主机端口」登记。Host 网络使用服务监听端口。</div>
           </Col>
           <Col xs={24} md={12}>
             <div className="xui-config-field">
