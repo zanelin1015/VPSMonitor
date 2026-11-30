@@ -30,7 +30,13 @@ func TestNetworkTestClassificationUsesIntermediateEvidence(t *testing.T) {
 		{"international alone", []model.AgentNetworkTestHop{{IP: "162.219.85.6", ASN: 10099}}, "unknown", []string{"联通国际 10099"}},
 		{"destination ASN alone", []model.AgentNetworkTestHop{{IP: target, ASN: 4809}}, "unknown", nil},
 		{"incomplete ordinary path", []model.AgentNetworkTestHop{{IP: "219.158.32.6", ASN: 4837}, {}, {IP: target}}, "unknown", nil},
+		{"repeated hop is not corroboration", []model.AgentNetworkTestHop{{IP: "219.158.32.6", ASN: 4837}, {IP: "219.158.32.6", ASN: 4837}, {}, {IP: "23.1.1.1", ASN: 20940}, {IP: target}}, "unknown", nil},
 		{"ordinary path", []model.AgentNetworkTestHop{{IP: "219.158.32.6", ASN: 4837}, {IP: "23.1.1.1", ASN: 20940}, {IP: target}}, "standard", []string{"联通 169"}},
+		{"China Telecom with missing hop and ASN", []model.AgentNetworkTestHop{
+			{IP: "192.168.5.1"}, {IP: "100.64.0.1"}, {}, {IP: "202.97.55.202", ASN: 4134},
+			{IP: "202.97.93.138", ASN: 4134}, {IP: "202.97.59.106", ASN: 4134},
+			{IP: "63.222.112.181"}, {IP: "202.97.59.142", ASN: 4134}, {IP: "94.241.161.1", ASN: 149513}, {IP: target},
+		}, "standard", []string{"电信 163"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			path := model.AgentNetworkTestPath{Target: target, Hops: test.hops}
@@ -42,7 +48,7 @@ func TestNetworkTestClassificationUsesIntermediateEvidence(t *testing.T) {
 	}
 }
 
-func TestAgentNetworkTestsStoreBothDirectionsAndRejectManualPing(t *testing.T) {
+func TestAgentHeartbeatChecksRouteOnceAndStoresBothDirections(t *testing.T) {
 	db, err := store.NewSQLiteStore(filepath.Join(t.TempDir(), "bridge.db"))
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +66,8 @@ func TestAgentNetworkTestsStoreBothDirectionsAndRejectManualPing(t *testing.T) {
 		t.Fatal(err)
 	}
 	const agentID = "network-agent"
-	if _, err := testRegisterAgent(db, model.AgentRegisterRequest{AgentID: agentID}); err != nil {
+	registered, err := testRegisterAgent(db, model.AgentRegisterRequest{AgentID: agentID})
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := testUpdateAgentConfig(db, agentID, model.ManagedAgentConfig{
@@ -68,12 +75,21 @@ func TestAgentNetworkTestsStoreBothDirectionsAndRejectManualPing(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := db.SaveSnapshot(model.AgentSnapshot{AgentID: agentID, OS: "linux", ReportedAt: time.Now()}); err != nil {
+	if _, err := db.CreateTelegramBot(model.TelegramBotRequest{Name: "Test", BotToken: "fake-test-token", ChatID: "123", Enabled: true}, 0); err != nil {
 		t.Fatal(err)
 	}
 	app := &App{store: db, config: config.ServerConfig{
 		NetworkTestReturnTargets: map[string]string{"telecom": "1.0.0.1", "unicom": "9.9.9.9", "mobile": "8.8.4.4"},
-	}}
+	}, routeCheckSlots: make(chan struct{}, 2), alerts: newAlertService(db)}
+	notifications := make(chan string, 2)
+	app.alerts.http.Transport = supportRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		var message map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&message); err != nil {
+			return nil, err
+		}
+		notifications <- message["text"]
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"ok":true}`))}, nil
+	})
 
 	originalHTTP := networkTestHTTP
 	t.Cleanup(func() { networkTestHTTP = originalHTTP })
@@ -138,33 +154,27 @@ func TestAgentNetworkTestsStoreBothDirectionsAndRejectManualPing(t *testing.T) {
 		t.Fatal("network test did not complete")
 	}
 
-	completedAt := time.Now().UTC()
-	if err := db.SaveAgentNetworkTest(agentID, "route", model.AgentNetworkTest{
-		Target: "1.1.1.1", StartedAt: completedAt.Add(-time.Minute), CompletedAt: &completedAt, IncludeReturn: true,
-		Results: []model.AgentNetworkTestPath{{
-			Carrier: "telecom", Direction: "return", Target: "101.94.166.1", RouteType: "unknown",
-			Hops: []model.AgentNetworkTestHop{
-				{}, {IP: "218.30.48.49", ASN: 4134}, {IP: "59.43.189.37"}, {IP: "59.43.39.177"},
-				{IP: "59.43.159.97"}, {IP: "101.95.42.94", ASN: 4812}, {IP: "101.94.166.1"},
-			},
-		}},
-	}); err != nil {
-		t.Fatal(err)
+	heartbeat := func() {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/agents/"+agentID+"/heartbeat", strings.NewReader(`{"os":"linux"}`))
+		req.Header.Set("X-Agent-Token", registered.AgentToken)
+		rec := httptest.NewRecorder()
+		app.handleAgentByID(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("heartbeat %d: %s", rec.Code, rec.Body.String())
+		}
 	}
-	saved := request(http.MethodGet, "route", http.StatusOK).Run
-	if saved == nil || len(saved.Results) != 1 || saved.Results[0].RouteType != "optimized" ||
-		!slices.Equal(saved.Results[0].Lines, []string{"CN2"}) || saved.Results[0].Hops[2].ASN != 4809 {
-		t.Fatalf("existing CN2 trace was not reclassified: %+v", saved)
+	request(http.MethodPost, "route", http.StatusMethodNotAllowed)
+	heartbeat()
+	var started *model.AgentNetworkTest
+	wait(func() bool {
+		started = request(http.MethodGet, "route", http.StatusOK).Run
+		return started != nil
+	})
+	if !started.IncludeReturn || started.CompletedAt != nil {
+		t.Fatalf("unexpected started route test: %+v", started)
 	}
-
-	started := request(http.MethodPost, "route", http.StatusAccepted)
-	if started.Run == nil || !started.Run.IncludeReturn || started.Run.CompletedAt != nil {
-		t.Fatalf("unexpected started route test: %+v", started.Run)
-	}
-	duplicate := request(http.MethodPost, "route", http.StatusAccepted)
-	if duplicate.Run == nil || !duplicate.Run.StartedAt.Equal(started.Run.StartedAt) {
-		t.Fatal("second submit started another route test")
-	}
+	heartbeat()
 	wait(func() bool {
 		actions, err := db.ListXUIActions(agentID, 5)
 		if err != nil {
@@ -173,7 +183,7 @@ func TestAgentNetworkTestsStoreBothDirectionsAndRejectManualPing(t *testing.T) {
 		if len(actions) == 0 {
 			return false
 		}
-		if len(actions) != 1 || !strings.Contains(actions[0].Payload["command"].(string), "mtr -4 -n -r --json") {
+		if len(actions) != 1 || actions[0].CreatedByRole != "system" || !strings.Contains(actions[0].Payload["command"].(string), "mtr -4 -n -r --json") {
 			t.Fatalf("unexpected return action: %+v", actions)
 		}
 		_, err = db.CompleteXUIAction(agentID, actions[0].ID, model.XUIActionResultRequest{
@@ -199,10 +209,104 @@ func TestAgentNetworkTestsStoreBothDirectionsAndRejectManualPing(t *testing.T) {
 		!slices.Equal(route.Results[3].Lines, []string{"CN2"}) || route.Results[3].Stats == nil || route.Results[3].Stats.Loss != 20 {
 		t.Fatalf("unexpected stored route result: %+v", route.Results)
 	}
+	if route.Outcome != "partial" || !route.StartedAt.Equal(started.StartedAt) {
+		t.Fatalf("unexpected finalized route result: %+v", route)
+	}
 	if got := <-postedTypes; got != "mtr" {
 		t.Fatalf("unexpected route provider type: %s", got)
 	}
-
+	cfg, _, err := db.GetAgentConfig(agentID)
+	if err != nil || cfg.Entry.Classification == nil || !slices.Equal(cfg.Entry.Classification.NetworkLines, []string{"9929/10099", "CN2"}) {
+		t.Fatalf("recognized routes not saved on Client: %+v, %v", cfg.Entry.Classification, err)
+	}
+	wait(func() bool { return len(app.routeCheckSlots) == 0 })
+	select {
+	case message := <-notifications:
+		if !strings.Contains(message, "电信去程") || !strings.Contains(message, "1.1.1.1") {
+			t.Fatalf("unexpected Telegram notification: %s", message)
+		}
+	default:
+		t.Fatal("missing Telegram notification")
+	}
+	restartedApp := &App{store: db, alerts: app.alerts}
+	if err := restartedApp.checkAgentRoute(model.AgentSnapshot{AgentID: agentID, OS: "linux"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(postedTypes) != 0 || len(notifications) != 0 {
+		t.Fatal("repeated a saved route check or notification")
+	}
 	request(http.MethodPost, "ping", http.StatusNotFound)
 	request(http.MethodGet, "ping", http.StatusNotFound)
+}
+
+func TestAgentRouteCheckUsesSavedResultsAndSkipsIneligibleClients(t *testing.T) {
+	db, err := store.NewSQLiteStore(filepath.Join(t.TempDir(), "bridge.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	app := &App{store: db}
+	for _, tc := range []struct {
+		name        string
+		purposes    []string
+		tags        []string
+		connection  model.EntryConnectionConfig
+		previousRun *model.AgentNetworkTest
+		outcome     string
+		lines       []string
+	}{
+		{name: "classified IX relay", purposes: []string{model.AgentPurposeIXRelay}, connection: model.EntryConnectionConfig{PublicAddress: "1.1.1.1"}},
+		{name: "legacy IX tag", tags: []string{"IX"}, connection: model.EntryConnectionConfig{PublicAddress: "1.1.1.1"}},
+		{name: "IX only", connection: model.EntryConnectionConfig{PublicAccess: "none", IXEnabled: true}},
+		{name: "already classified", tags: []string{"CN2 GIA"}, connection: model.EntryConnectionConfig{PublicAddress: "1.1.1.1"}},
+		{name: "no public entrance", connection: model.EntryConnectionConfig{PublicAccess: "none"}},
+		{name: "server restart during check", connection: model.EntryConnectionConfig{PublicAddress: "1.1.1.1"},
+			previousRun: &model.AgentNetworkTest{Target: "1.1.1.1", StartedAt: time.Now().UTC().Add(-10 * time.Minute)}, outcome: "failed"},
+		{name: "unrecognized legacy check", connection: model.EntryConnectionConfig{PublicAddress: "1.1.1.1"},
+			previousRun: completedRouteFixture([]model.AgentNetworkTestHop{{IP: "218.30.48.49", ASN: 4134}, {IP: "1.0.0.1"}}), outcome: "failed"},
+		{name: "recognizable legacy check", connection: model.EntryConnectionConfig{PublicAddress: "1.1.1.1"},
+			previousRun: completedRouteFixture([]model.AgentNetworkTestHop{{}, {IP: "59.43.189.37"}, {IP: "1.0.0.1"}}),
+			outcome:     "recognized", lines: []string{"CN2"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			agentID := strings.ReplaceAll(tc.name, " ", "-")
+			if _, err := testRegisterAgent(db, model.AgentRegisterRequest{AgentID: agentID}); err != nil {
+				t.Fatal(err)
+			}
+			cfg := model.ManagedAgentConfig{Tags: tc.tags, Entry: model.AgentEntryConfig{Connection: tc.connection}}
+			if _, err := testUpdateAgentConfig(db, agentID, cfg); err != nil {
+				t.Fatal(err)
+			}
+			if err := db.UpdateAgentClassifications([]string{agentID}, model.AgentClassificationPatch{Purposes: &tc.purposes}, "admin"); err != nil {
+				t.Fatal(err)
+			}
+			if tc.previousRun != nil {
+				if claimed, err := db.ClaimAgentRouteCheck(agentID, *tc.previousRun); err != nil || !claimed {
+					t.Fatalf("seed test result: %t, %v", claimed, err)
+				}
+			}
+			for range 2 {
+				if err := app.checkAgentRoute(model.AgentSnapshot{AgentID: agentID, OS: "linux"}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			run, err := db.GetAgentNetworkTest(agentID, "route")
+			if err != nil || (tc.outcome == "" && run != nil) ||
+				(tc.outcome != "" && (run == nil || run.CompletedAt == nil || run.Outcome != tc.outcome || !run.StartedAt.Equal(tc.previousRun.StartedAt))) {
+				t.Fatalf("unexpected saved route check: %+v, %v", run, err)
+			}
+			saved, _, err := db.GetAgentConfig(agentID)
+			if err != nil || !slices.Equal(saved.Entry.Classification.NetworkLines, tc.lines) || !saved.Entry.Classification.AssignmentPurposesSet {
+				t.Fatalf("unexpected classification: %+v, %v", saved.Entry.Classification, err)
+			}
+		})
+	}
+}
+
+func completedRouteFixture(hops []model.AgentNetworkTestHop) *model.AgentNetworkTest {
+	now := time.Now().UTC()
+	return &model.AgentNetworkTest{
+		StartedAt: now.Add(-time.Minute), CompletedAt: &now, Target: "1.1.1.1", IncludeReturn: true,
+		Results: []model.AgentNetworkTestPath{{Carrier: "telecom", Direction: "return", Target: "1.0.0.1", Hops: hops}},
+	}
 }

@@ -8,6 +8,8 @@ type AgentNetworkTest struct {
 	CompletedAt   *time.Time             `json:"completed_at,omitempty"`
 	IncludeReturn bool                   `json:"include_return"`
 	Results       []AgentNetworkTestPath `json:"results,omitempty"`
+	Outcome       string                 `json:"outcome,omitempty"`
+	Issues        []string               `json:"issues,omitempty"`
 }
 
 type AgentNetworkTestPath struct {

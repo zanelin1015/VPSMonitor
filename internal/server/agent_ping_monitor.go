@@ -60,9 +60,9 @@ func (a *App) handleAgentPingMonitor(w http.ResponseWriter, r *http.Request, age
 		return
 	}
 	snapshot, _ := a.store.GetLatest(agentID)
-	ixRelay := cfg.IsIXRelay()
+	skipPing := cfg.SkipsPublicNetworkChecks()
 	target := ""
-	if !ixRelay {
+	if !skipPing {
 		target = a.agentPingMonitorIP(snapshot.Summary)
 	}
 	writeJSON(w, http.StatusOK, struct {
@@ -71,7 +71,7 @@ func (a *App) handleAgentPingMonitor(w http.ResponseWriter, r *http.Request, age
 		From    time.Time               `json:"from"`
 		To      time.Time               `json:"to"`
 		Samples []model.AgentPingSample `json:"samples"`
-	}{target, ixRelay, start, end, samples})
+	}{target, skipPing, start, end, samples})
 }
 
 func (a *App) agentPingMonitorIP(summary model.VPSSummary) string {

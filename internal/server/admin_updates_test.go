@@ -44,6 +44,12 @@ func TestVerifiedReleaseUpdateRejectsUncheckedSources(t *testing.T) {
 	if _, err := selectedReleaseTag("v0.3.24", "v0.3.24", "0.3.24"); err != nil {
 		t.Fatalf("verified release tag rejected: %v", err)
 	}
+	if tag, err := selectedReleaseTag("0.4.00", "v0.4.00", "0.4.00"); err != nil || tag != "v0.4.00" {
+		t.Fatalf("padded release tag not preserved: %q, %v", tag, err)
+	}
+	if !isVersionNewer("v0.4.00", "0.3.99") || isVersionNewer("0.4.00", "0.4.0") || isVersionNewer("0.4.0", "0.4.00") {
+		t.Fatal("expected .00 to compare as a zero patch")
+	}
 	if _, err := selectedReleaseTag("v0.3.23", "v0.3.24", "0.3.24"); err == nil {
 		t.Fatal("unverified version must be rejected")
 	}

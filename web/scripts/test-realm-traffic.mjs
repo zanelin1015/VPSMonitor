@@ -17,13 +17,13 @@ const vite = await createServer({
 })
 let renderer
 try {
-  const { useRealmTrafficUsage } = await vite.ssrLoadModule('/src/hooks/useRealmTrafficUsage.ts')
+  const { useAgentTrafficUsage } = await vite.ssrLoadModule('/src/hooks/useAgentTrafficUsage.ts')
   const { normalizeEntryConfig } = await vite.ssrLoadModule('/src/lib/appHelpersConfig.ts')
   assert.equal(normalizeEntryConfig({ port_forwarding: { enabled: true, traffic_enabled: true } }).port_forwarding.traffic_enabled, true, 'loading and saving an entry preserve the traffic switch')
   assert.equal(normalizeEntryConfig({ port_forwarding: {} }).port_forwarding.traffic_enabled, false, 'existing installations do not enable kernel accounting automatically')
   let usage
   function Harness({ agent = 'gz', from = '2026-11-01', to = '2026-11-18' }) {
-    usage = useRealmTrafficUsage(agent, from, to)
+    usage = useAgentTrafficUsage(agent, 'realm/traffic', from, to)
     return null
   }
   await act(async () => { renderer = create(h(Harness, {})) })

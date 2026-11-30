@@ -362,9 +362,23 @@ func (a *App) handleHeartbeat(w http.ResponseWriter, r *http.Request, agentID st
 		writeError(w, http.StatusBadRequest, "agent id mismatch")
 		return
 	}
+	cfg, found, err := a.store.GetAgentConfig(agentID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if !found {
+		writeError(w, http.StatusNotFound, "agent not found")
+		return
+	}
 	// Online freshness must be based on the server receive time; VPS clocks can drift.
 	snapshot.ReportedAt = time.Now().UTC()
-	snapshot.PingSamples = validAgentPingSamples(snapshot.PingSamples, snapshot.ReportedAt)
+	skipPing := cfg.SkipsPublicNetworkChecks()
+	if skipPing {
+		snapshot.PingSamples = nil
+	} else {
+		snapshot.PingSamples = validAgentPingSamples(snapshot.PingSamples, snapshot.ReportedAt)
+	}
 	if sample := snapshot.NetworkInterfaces; sample != nil {
 		if sample.CollectedAt.IsZero() || sample.CollectedAt.After(snapshot.ReportedAt.Add(2*time.Minute)) {
 			sample.Error = "Client 网卡采样时间无效或超前，请检查系统时间同步"
@@ -381,14 +395,7 @@ func (a *App) handleHeartbeat(w http.ResponseWriter, r *http.Request, agentID st
 		snapshot.Summary.ServerSeenIP = serverSeenIP
 	}
 	if snapshot.AgentName == "" {
-		agent, found, err := a.store.GetAgent(agentID)
-		if err != nil {
-			writeError(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		if found {
-			snapshot.AgentName = agent.AgentName
-		}
+		snapshot.AgentName = cfg.AgentName
 	}
 	if err := a.store.SaveSnapshot(snapshot); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -399,11 +406,13 @@ func (a *App) handleHeartbeat(w http.ResponseWriter, r *http.Request, agentID st
 		go a.refreshTopologyLookupCacheFromSnapshot(agentID, snapshot)
 	}
 	a.syncRealmConfigFromSnapshot(agentID, snapshot.Realm)
+	a.maybeStartAgentRouteCheck(cfg, snapshot)
 	go a.alerts.EvaluateAgent(agentID)
-	writeJSON(w, http.StatusOK, model.AgentHeartbeatResponse{
-		Status:        "accepted",
-		PingMonitorIP: a.agentPingMonitorIP(snapshot.Summary),
-	})
+	reply := model.AgentHeartbeatResponse{Status: "accepted"}
+	if !skipPing {
+		reply.PingMonitorIP = a.agentPingMonitorIP(snapshot.Summary)
+	}
+	writeJSON(w, http.StatusOK, reply)
 }
 
 func (a *App) handleAgentAccessLogs(w http.ResponseWriter, r *http.Request, agentID string) {

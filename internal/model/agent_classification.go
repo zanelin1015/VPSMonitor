@@ -14,6 +14,22 @@ type AgentClassification struct {
 	CountryCode           string   `json:"country_code,omitempty"`
 	City                  string   `json:"city,omitempty"`
 	AssignmentPurposesSet bool     `json:"assignment_purposes_set,omitempty"`
+	NetworkLines          []string `json:"network_lines,omitempty"`
+}
+
+func (cfg ManagedAgentConfig) HasRecordedNetworkLines() bool {
+	if classification := cfg.Entry.Classification; classification != nil && len(classification.NetworkLines) > 0 {
+		return true
+	}
+	return slices.ContainsFunc(cfg.Tags, func(tag string) bool {
+		switch strings.ToUpper(strings.Join(strings.Fields(tag), "")) {
+		case "CN2", "CN2GIA", "CN2GT", "AS4809", "9929", "AS9929", "9929/10099", "CMIN2", "AS58807",
+			"电信163", "163", "AS4134", "联通169", "169", "AS4837", "移动CMI", "CMI", "AS58453", "IEPL", "IPLC":
+			return true
+		default:
+			return false
+		}
+	})
 }
 
 func (cfg ManagedAgentConfig) IsIXRelay() bool {
@@ -21,6 +37,11 @@ func (cfg ManagedAgentConfig) IsIXRelay() bool {
 		slices.ContainsFunc(cfg.Tags, func(tag string) bool {
 			return strings.EqualFold(strings.TrimSpace(tag), "IX") || strings.TrimSpace(tag) == "IX 中转"
 		})
+}
+
+func (cfg ManagedAgentConfig) SkipsPublicNetworkChecks() bool {
+	connection := cfg.Entry.Connection
+	return cfg.IsIXRelay() || connection.HasIX() && connection.PublicAccess == "none"
 }
 
 type AgentAssignmentRoles struct {

@@ -244,9 +244,9 @@ VPSMONITOR_HAPROXY_AUTO_INSTALL=false
 
 Realm 和 HAProxy 的规则由 Server 下发，Client 负责加载并上报运行状态。OpenWrt 不会自动修改 firewall4、SQM、Cake 或 qosify 规则。
 
-Realm 支持按监听规则查询周期流量：更新 Server 和 Client 后，在 Realm 转发配置中开启“统计端口流量”，进入“周期流量”选择日期，查看上行、下行和合计。采集要求原生 Linux、nftables 及网络管理权限，默认关闭；历史从首次有效采样开始。统计口径、重启处理和权限说明见 [Realm 周期流量](docs/realm-traffic.md)。
+「Client 详情 → 流量监控」默认显示[主出网卡的周期流量](docs/network-interface-traffic.md)。总管理员可切换网卡以及单向发送、单向接收和双向合计。每次统计一张网卡，该网卡上的所有程序流量均计入。
 
-总管理员还可在 Client 详情 → 网卡流量中查看[逐网卡周期流量](docs/network-interface-traffic.md)。Client 自动发现网卡，分别记录 RX/TX，默认选择主出网卡，可切换单向发送、单向接收和双向合计；Linux/OpenWrt 采集不依赖 nftables。网卡流量包含该接口上所有程序的数据。
+在同一页选择「Realm 端口」可查看[按监听规则统计的周期流量](docs/realm-traffic.md)。在 Realm 转发配置中开启「统计端口流量」后开始采集，需要原生 Linux、nftables 及网络管理权限。区域账号仅可查看已授权的 Realm 端口。
 
 访问日志需要在对应 Client 的“托管配置”中启用 x-ui access log，并填写 Client 实际可读的日志路径；例如：
 
@@ -298,9 +298,11 @@ Realm 支持按监听规则查询周期流量：更新 Server 和 Client 后，�
 
 ## Client 线路检测和网络监控
 
-在 Client 详情打开「线路检测」，一次测国内三网去程与回程。Server 保存各方向最近一次的线路类型、跳点和统计结果。去程用 Globalping 测已配置的公网入口，目标和结果可公开访问。回程由该 Client 发起，默认用 NextTrace 的上海电信、上海联通、广州移动 IPv4 测试端点。可在 Server 的 `network_test_return_targets` 用 `telecom`、`unicom`、`mobile` 指定自有测试域名或公网 IPv4。Linux 回程使用 `mtr` 或 `traceroute`，Windows 使用 `tracert`。界面按 ASN 标记可观测线路，证据不足时显示待确认。
+Client 上报心跳后，Server 对有公网入口、尚无线路记录且从未检测的 Client 自动检测一次国内三网去程与回程。IX 中转和仅 IX Client 跳过检测。已有检测记录使用保存的跳点重新识别。已识别的类型写入 Client 分类，并显示为 Client 标签。未识别和失败写入 Server 日志并通知已启用的管理 Telegram 机器人，首检状态会持久化。
 
-「网络监控」展示自动采集的三网去程 Ping 历史，包括平均延迟和丢包率。
+「网络监控」可查看线路识别结果、跳点和统计数据。去程用 Globalping 测公网入口，目标和结果可公开访问。回程由该 Client 发起，默认用 NextTrace 的上海电信、上海联通、广州移动 IPv4 测试端点。可在 Server 的 `network_test_return_targets` 用 `telecom`、`unicom`、`mobile` 指定自有测试域名或公网 IPv4。Linux 回程使用 `mtr` 或 `traceroute`，Windows 使用 `tracert`。
+
+「网络监控」展示自动采集的三网去程 Ping 历史，包括平均延迟和丢包率。IX 中转和仅 IX Client 跳过公网 Ping 采集。
 
 ## Clash/Mihomo 与新版 REALITY
 

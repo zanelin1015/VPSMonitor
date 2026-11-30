@@ -87,22 +87,20 @@ export function AgentPingMonitorPanel({ agentID, active }: { agentID: string; ac
     }
   }, [active, date, endpoint, range, refresh])
 
-  const { series, rows } = useMemo(() => {
-    const seriesByName = new Map<string, PingPoint[]>()
+  const { points, rows } = useMemo(() => {
+    const points: PingPoint[] = []
     const rows: PingRow[] = []
     for (const sample of view?.samples ?? []) {
       const time = Math.floor(Date.parse(sample.collected_at) / minuteMS) * minuteMS
       for (const result of sample.results) {
         rows.push({ ...result, collectedAt: sample.collected_at, sampleTarget: sample.target })
-        if (!result.city && !result.stats) continue
-        const name = formatProbeName(result.carrier, result.city)
-        const points = seriesByName.get(name) ?? []
-        if (!seriesByName.has(name)) seriesByName.set(name, points)
-        points.push({ time, latency: result.stats?.average_ms ?? null, loss: result.stats?.loss ?? null })
+        if (result.stats) {
+          points.push({ carrier: result.carrier, time, latency: result.stats.average_ms ?? null, loss: result.stats.loss })
+        }
       }
     }
     rows.reverse()
-    return { series: Array.from(seriesByName, ([name, points]) => ({ name, points })), rows }
+    return { points, rows }
   }, [view?.samples])
 
   return <Card bordered={false} title="去程 Ping 历史" extra={<Button icon={<ReloadOutlined />} loading={loading} onClick={() => setRefresh(version => version + 1)}>刷新</Button>}>
@@ -118,7 +116,7 @@ export function AgentPingMonitorPanel({ agentID, active }: { agentID: string; ac
         {range === 'date' && <Input aria-label="历史日期（北京时间）" type="date" value={date} max={beijingToday()} onChange={event => { if (event.target.value) setDate(event.target.value) }} />}
         <Segmented<PingHistoryMetric> aria-label="图表指标" options={[{ label: '平均延迟', value: 'latency' }, { label: '丢包率', value: 'loss' }]} value={metric} onChange={setMetric} />
       </Space>
-      {view && series.length > 0 ? <PingHistoryChart series={series} metric={metric} /> :
+      {view && rows.length > 0 ? <PingHistoryChart points={points} metric={metric} /> :
         !loading && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="这个时间段暂无可绘制数据" />}
       <Table columns={columns} dataSource={rows} loading={loading && !view} pagination={listPagination} size="small" scroll={{ x: 880 }}
         rowKey={row => row.collectedAt + '/' + row.carrier} locale={{ emptyText: '暂无拨测记录' }} />

@@ -7,7 +7,7 @@
 1. 更新 Server 与对应机器上的 Client。Server 提供保存、查询和界面，Client 提供实际计数。
 2. Client 运行在原生 Linux 上，具有 root 或 `CAP_NET_ADMIN` 权限，并可执行 `nft`。缺少命令时，在该 Linux 主机安装发行版的 `nftables` 软件包。
 3. 总管理员打开 Client 详情 → Realm → Realm 转发，开启“统计端口流量”，保存配置。
-4. 在 Realm → 周期流量中选择日期，或使用“今日”“近 7 天”“本月”。等待后续 Client 上报后刷新查询。
+4. 在「流量监控 → Realm 端口」中选择日期，或使用「今日」「近 7 天」「本月」。等待后续 Client 上报后刷新查询。
 
 功能默认关闭，现有部署不会自动创建计量规则。开启、关闭计量本身不会重启 Realm。OpenWrt/iStoreOS 当前不启用此采集，避免改动 firewall4；容器端口映射场景应由宿主机部署采集 Client。
 

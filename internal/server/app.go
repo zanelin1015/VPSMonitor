@@ -36,7 +36,7 @@ type App struct {
 	areaRealtimeMu      sync.Mutex
 	areaRealtimeCache   areaManagerRealtimeContextCache
 	lookupCacheMu       sync.Mutex
-	networkTestJobs     sync.Map
+	routeCheckSlots     chan struct{}
 	updateLatestMu      sync.Mutex
 	updateLatestCache   map[string]updateLatestCacheEntry
 	trustedProxies      []netip.Prefix
@@ -200,6 +200,7 @@ func New(cfg config.ServerConfig) (*App, error) {
 		topologyCache:     make(map[string]dashboardCacheEntry),
 		customerViewCache: make(map[string]customerOverviewCacheEntry),
 		topologyBuilds:    make(map[string]chan struct{}),
+		routeCheckSlots:   make(chan struct{}, 2),
 		updateLatestCache: make(map[string]updateLatestCacheEntry),
 		trustedProxies:    trustedProxies,
 		loginLimiter:      newLoginRateLimiter(),

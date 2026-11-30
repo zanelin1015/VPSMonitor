@@ -97,8 +97,8 @@ func (a *App) runOnceWithConfig(ctx context.Context, effectiveConfig model.Manag
 	defer a.operationMu.Unlock()
 
 	effectiveConfig = normalizeManagedConfig(effectiveConfig, a.config.AgentID, a.config.AgentName)
-	ixRelay := effectiveConfig.IsIXRelay()
-	if ixRelay {
+	skipPing := effectiveConfig.SkipsPublicNetworkChecks()
+	if skipPing {
 		a.pingMonitor.setTarget("")
 	}
 	effectiveConfig = enforceExclusiveForwardingMode(effectiveConfig)
@@ -108,15 +108,18 @@ func (a *App) runOnceWithConfig(ctx context.Context, effectiveConfig model.Manag
 	a.applyHAProxyIfNeeded(ctx, effectiveConfig.Entry.HAProxy)
 	a.executePendingXUIActions(ctx, effectiveConfig)
 	snapshot := a.collect(ctx, effectiveConfig)
-	snapshot.PingSamples = a.pingMonitor.pendingSamples()
+	pendingPing := a.pingMonitor.pendingSamples()
+	if !skipPing {
+		snapshot.PingSamples = pendingPing
+	}
 	reply, err := a.pushSnapshot(ctx, snapshot)
 	if err != nil {
 		return err
 	}
-	if !ixRelay {
+	if !skipPing {
 		a.pingMonitor.setTarget(reply.PingMonitorIP)
 	}
-	a.pingMonitor.acknowledge(snapshot.PingSamples)
+	a.pingMonitor.acknowledge(pendingPing)
 	a.collectAndPushAccessLogs(ctx, effectiveConfig.XUI)
 	return nil
 }

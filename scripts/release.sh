@@ -68,7 +68,8 @@ trap 'exit 143' TERM
 
 valid_version() {
   local value="$1" part
-  [[ "$value" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] || return 1
+  # Keep the requested .00 spelling for a zero patch in the tag and packages.
+  [[ "$value" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|00|[1-9][0-9]*)$ ]] || return 1
   local parts
   IFS=. read -r -a parts <<< "$value"
   for part in "${parts[@]}"; do [[ "${#part}" -le 9 ]] || return 1; done
@@ -78,8 +79,8 @@ version_greater() {
   IFS=. read -r -a left <<< "$1"
   IFS=. read -r -a right <<< "$2"
   for index in 0 1 2; do
-    if (( left[index] > right[index] )); then return 0; fi
-    if (( left[index] < right[index] )); then return 1; fi
+    if (( 10#${left[index]} > 10#${right[index]} )); then return 0; fi
+    if (( 10#${left[index]} < 10#${right[index]} )); then return 1; fi
   done
   return 1
 }
@@ -103,7 +104,7 @@ for file in VERSION VERSION.server VERSION.client; do
   valid_version "$value" || die "$file 中的版本无效：$value"
   if version_greater "$value" "$current_version"; then current_version="$value"; fi
 done
-suggested="${current_version%.*}.$((${current_version##*.} + 1))"
+suggested="${current_version%.*}.$((10#${current_version##*.} + 1))"
 if [[ -z "$VERSION" ]]; then
   if [[ "$DRY_RUN" -eq 0 ]]; then
     [[ -t 0 ]] || die "非交互运行请提供 --version 和 --notes-file"
@@ -112,7 +113,7 @@ if [[ -z "$VERSION" ]]; then
   VERSION="${VERSION:-$suggested}"
   VERSION="${VERSION#v}"
 fi
-valid_version "$VERSION" || die "版本号必须是 X.Y.Z，不能有前导零"
+valid_version "$VERSION" || die "版本号必须是 X.Y.Z，补丁号为零时可写 00"
 version_greater "$VERSION" "$current_version" || die "新版本必须高于当前 Server/Client 版本 $current_version"
 TAG="v$VERSION"
 TITLE="${TITLE:-$TAG}"

@@ -207,6 +207,7 @@ export interface AgentClassification {
   purposes?: string[]
   country_code?: string
   city?: string
+  network_lines?: string[]
 }
 
 export interface CustomerRouteConfig {

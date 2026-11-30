@@ -16,20 +16,20 @@ const vite = await createServer({
 let renderer
 try {
   const { useAgentTrafficUsage } = await vite.ssrLoadModule('/src/hooks/useAgentTrafficUsage.ts')
-  const { suggestedNetworkInterfaceKeys, selectedNetworkInterfaceTotals, networkInterfaceTrafficValue } = await vite.ssrLoadModule('/src/lib/networkInterfaceTraffic.ts')
+  const { selectNetworkInterface, networkInterfaceTrafficValue } = await vite.ssrLoadModule('/src/lib/networkInterfaceTraffic.ts')
   const card = (key, patch = {}) => ({ key, name: key, present: true, up: true, kind: 'physical', loopback: false, primary: false, received_bytes: 100, sent_bytes: 200, ...patch })
-  const items = [card('docker0', { kind: 'bridge' }), card('ens3', { primary: true }), card('lo', { loopback: true, kind: 'loopback' }), card('retired', { present: false })]
-  assert.deepEqual(suggestedNetworkInterfaceKeys(items), ['ens3'], 'auto selection never sums a bridge, device and loopback together')
-  const totals = selectedNetworkInterfaceTotals(items, ['ens3', 'ens3'])
-  assert.deepEqual(totals, { received_bytes: 100, sent_bytes: 200 }, 'duplicate selection cannot double count a NIC')
-  assert.equal(networkInterfaceTrafficValue(totals, 'received'), 100)
-  assert.equal(networkInterfaceTrafficValue(totals, 'sent'), 200)
-  assert.equal(networkInterfaceTrafficValue(totals, 'both'), 300)
-  assert.deepEqual(selectedNetworkInterfaceTotals(items, []), { received_bytes: 0, sent_bytes: 0 }, 'an explicitly empty selection stays empty')
-  assert.deepEqual(suggestedNetworkInterfaceKeys([card('lo', { loopback: true })]), [], 'loopback is never automatically selected')
-  assert.deepEqual(suggestedNetworkInterfaceKeys([card('pppoe-wan', { kind: 'virtual', primary: true }), card('eth0')]), ['pppoe-wan'], 'a routed logical WAN can be selected without also adding its parent')
-  assert.deepEqual(suggestedNetworkInterfaceKeys([card('docker0', { kind: 'bridge' }), card('ens3')]), ['ens3'], 'fallback prefers an active device')
-  assert.equal(networkInterfaceTrafficValue(selectedNetworkInterfaceTotals(items, ['retired']), 'both'), 300, 'removed interfaces remain usable for historical queries')
+  const items = [card('docker0', { kind: 'bridge', received_bytes: 900 }), card('ens3', { primary: true }), card('lo', { loopback: true, kind: 'loopback' }), card('retired', { present: false })]
+  const selected = selectNetworkInterface(items)
+  assert.equal(selected.key, 'ens3', 'auto selection uses one primary NIC')
+  assert.equal(networkInterfaceTrafficValue(selected, 'received'), 100)
+  assert.equal(networkInterfaceTrafficValue(selected, 'sent'), 200)
+  assert.equal(networkInterfaceTrafficValue(selected, 'both'), 300, 'the bridge is never added to the selected network interface')
+  assert.equal(networkInterfaceTrafficValue(selectNetworkInterface(items, 'docker0'), 'both'), 1100)
+  assert.equal(selectNetworkInterface(items, 'missing').key, 'ens3', 'a missing preferred NIC falls back to the primary one')
+  assert.equal(selectNetworkInterface([card('lo', { loopback: true })]), undefined, 'loopback is never automatically selected')
+  assert.equal(selectNetworkInterface([card('pppoe-wan', { kind: 'virtual', primary: true }), card('eth0')]).key, 'pppoe-wan', 'a routed logical WAN can be selected without also adding its parent')
+  assert.equal(selectNetworkInterface([card('docker0', { kind: 'bridge' }), card('ens3')]).key, 'ens3', 'fallback prefers an active device')
+  assert.equal(selectNetworkInterface(items, 'retired').key, 'retired', 'removed interfaces remain usable for historical queries')
 
   let usage
   function Harness({ agent = 'node a', path = 'interfaces/traffic', from = '2026-11-01' }) {
@@ -52,7 +52,7 @@ try {
   assert.equal(usage.error, 'permission denied')
   assert.equal(usage.data, undefined, 'an error cannot keep showing totals from the previous query')
   await act(async () => renderer.unmount())
-  console.log('NIC automatic selection, virtual deduplication, RX/TX/bidirectional modes, historical selection and request isolation passed')
+  console.log('Single NIC statistics, primary selection, RX/TX modes, historical selection and request isolation passed')
 } finally {
   renderer?.unmount()
   if (originalWindow === undefined) delete globalThis.window

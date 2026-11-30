@@ -49,9 +49,11 @@ func TestBuildWindowsSelfUpdateCommandUsesVerifiedPackageWithoutRemoteScript(t *
 }
 
 func TestVerifiedUpdatePackageRequiresOfficialPinnedRelease(t *testing.T) {
-	url, err := verifiedUpdatePackageURL("zanelin1015/VPSMonitor", "v0.3.24", "VPSMonitor-client-linux-amd64.tar.gz")
-	if err != nil || url != "https://github.com/zanelin1015/VPSMonitor/releases/download/v0.3.24/VPSMonitor-client-linux-amd64.tar.gz" {
-		t.Fatalf("verifiedUpdatePackageURL() = %q, %v", url, err)
+	for _, tag := range []string{"v0.3.24", "v0.4.00"} {
+		url, err := verifiedUpdatePackageURL("zanelin1015/VPSMonitor", tag, "VPSMonitor-client-linux-amd64.tar.gz")
+		if err != nil || url != "https://github.com/zanelin1015/VPSMonitor/releases/download/"+tag+"/VPSMonitor-client-linux-amd64.tar.gz" {
+			t.Fatalf("verifiedUpdatePackageURL(%q) = %q, %v", tag, url, err)
+		}
 	}
 	if _, err := verifiedUpdatePackageURL("other/repo", "v0.3.24", "VPSMonitor-client-linux-amd64.tar.gz"); err == nil {
 		t.Fatal("custom repository must be rejected")

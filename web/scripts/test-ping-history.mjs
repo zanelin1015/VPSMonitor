@@ -22,37 +22,43 @@ try {
   assert.equal(formatProbeCity('Other City'), 'Other City')
 
   const base = Date.parse('2026-11-30T10:04:00Z')
-  const point = (minutes, latency, loss = 0) => ({ time: base + minutes * 60_000, latency, loss })
-  const series = [
-    { name: '上海 · 电信', points: [
-      point(-12 * 60, null, null),
-      point(0, 175), point(1, 177), point(2, null, 100), point(4, 176), point(5, 178),
-    ] },
-    { name: '广州 · 移动', points: [point(5, 159.3)] },
+  const point = (minutes, latency, loss = 0, carrier = 'telecom') => ({ carrier, time: base + minutes * 60_000, latency, loss })
+  const points = [
+    point(-12 * 60, null, null),
+    { ...point(0, 175), city: 'Shanghai' },
+    { ...point(1, 177), city: 'Xi’an' },
+    point(2, null, 100), point(4, 176), point(5, 178),
+    point(5, 159.3, 0, 'mobile'),
+    point(5, 900, 0, 'other'),
   ]
-  const render = (metric, input = series) => h(PingHistoryChart, { series: input, metric })
+  const render = (metric, input = points) => h(PingHistoryChart, { points: input, metric })
   const svg = () => chart.root.findByProps({ tabIndex: 0 })
   await act(async () => { chart = create(render('latency')) })
   const [path] = chart.root.findAllByType('path')
   assert.match(path.props.d, /^M58\.00,[\d.]+ L191\.20,[\d.]+ M590\.80,[\d.]+ L724\.00,[\d.]+$/,
-    'ignore unmeasured hours, preserve elapsed time and break the line on missing latency')
+    'join samples from the same carrier across probe cities and break the line on missing latency')
+  const legend = chart.root.findAllByProps({ 'aria-hidden': 'true' }).map(marker => marker.parent.children.at(-1))
+  assert.deepEqual(legend, ['电信', '联通', '移动'])
   assert.equal(chart.root.findByType('circle').props.cx, 724, 'an isolated result gets a real point')
   await act(async () => svg().props.onKeyDown({ key: 'End', preventDefault() {} }))
   const tooltip = () => chart.root.findByProps({ role: 'status' }).findAllByType('span').map(item => item.children.join(''))
-  assert.deepEqual(tooltip(), ['上海 · 电信 178.0 ms', '广州 · 移动 159.3 ms'])
+  assert.deepEqual(tooltip(), ['电信 178.0 ms', '联通 —', '移动 159.3 ms'])
   await act(async () => svg().props.onKeyDown({ key: 'ArrowLeft', preventDefault() {} }))
   await act(async () => svg().props.onKeyDown({ key: 'ArrowLeft', preventDefault() {} }))
-  assert.equal(tooltip()[0], '上海 · 电信 177.0 ms', 'keyboard navigation skips missing samples')
+  assert.equal(tooltip()[0], '电信 177.0 ms', 'keyboard navigation skips missing samples')
   await act(async () => svg().props.onPointerMove({
     clientX: 60, currentTarget: { getBoundingClientRect: () => ({ width: 740, height: 218, left: 0 }) },
   }))
-  assert.equal(tooltip()[0], '上海 · 电信 175.0 ms')
+  assert.equal(tooltip()[0], '电信 175.0 ms')
 
-  await act(async () => chart.update(render('loss', [{ name: '广州 · 移动', points: [point(5, null, 100)] }])))
-  assert.equal(chart.root.findByType('circle').props.cy, 12, 'a single 100% loss sample is plotted')
-  await act(async () => chart.update(render('latency', [{ name: '广州 · 移动', points: [point(5, null, 100)] }])))
+  const lossOnly = [point(5, null, 100, 'mobile')]
+  await act(async () => chart.update(render('loss', lossOnly)))
+  await act(async () => svg().props.onKeyDown({ key: 'End', preventDefault() {} }))
+  assert.deepEqual(tooltip(), ['电信 —', '联通 —', '移动 100.0 %'])
+  assert.equal(chart.root.findAllByType('circle')[0].props.cy, 12, 'a single 100% loss sample is plotted')
+  await act(async () => chart.update(render('latency', lossOnly)))
   assert.equal(chart.root.findAllByProps({ tabIndex: 0 }).length, 0, 'loss-only data cannot produce latency points')
-  console.log('Ping history time span, missing data, isolated values, tooltip and Chinese probe labels passed')
+  console.log('Ping history carrier grouping, time span, missing data, tooltip and Chinese probe labels passed')
 } finally {
   if (chart) await act(async () => chart.unmount())
   await vite.close()

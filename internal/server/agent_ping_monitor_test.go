@@ -100,10 +100,31 @@ func TestAgentPingMonitorPersistsHeartbeatHistory(t *testing.T) {
 	if err := f.s.UpdateAgentClassifications([]string{agentID}, model.AgentClassificationPatch{Purposes: &purposes}, "test"); err != nil {
 		t.Fatal(err)
 	}
-	reply = call(f.root, "", http.MethodGet, endpoint+"?range=1h", nil, http.StatusOK)
-	if err := json.Unmarshal(reply.Body.Bytes(), &history); err != nil || !history.IXRelay || history.Target != "" || len(history.Samples) != 2 {
-		t.Fatalf("IX classification hid saved history: %#v, %v", history, err)
+	checkIX := func(t *testing.T) {
+		t.Helper()
+		report.PingSamples = []model.AgentPingSample{{CollectedAt: at.Add(-time.Minute), Target: "8.8.8.8", Results: results}}
+		reply := call("", registered.AgentToken, http.MethodPost, "/heartbeat", report, http.StatusOK)
+		var heartbeat model.AgentHeartbeatResponse
+		if err := json.Unmarshal(reply.Body.Bytes(), &heartbeat); err != nil || heartbeat.PingMonitorIP != "" {
+			t.Fatalf("IX Client received a probing target: %#v, %v", heartbeat, err)
+		}
+		reply = call(f.root, "", http.MethodGet, endpoint+"?range=1h", nil, http.StatusOK)
+		if err := json.Unmarshal(reply.Body.Bytes(), &history); err != nil || !history.IXRelay || history.Target != "" || len(history.Samples) != 2 {
+			t.Fatalf("IX Client should keep previously saved history without storing new samples: %#v, %v", history, err)
+		}
 	}
+	t.Run("classified IX relay", checkIX)
+	t.Run("IX only connection", func(t *testing.T) {
+		purposes := []string{}
+		if err := f.s.UpdateAgentClassifications([]string{agentID}, model.AgentClassificationPatch{Purposes: &purposes}, "test"); err != nil {
+			t.Fatal(err)
+		}
+		cfg := model.ManagedAgentConfig{Entry: model.AgentEntryConfig{Connection: model.EntryConnectionConfig{PublicAccess: "none", IXEnabled: true}}}
+		if _, err := testUpdateAgentConfig(f.s, agentID, cfg); err != nil {
+			t.Fatal(err)
+		}
+		checkIX(t)
+	})
 }
 
 func TestAgentPingMonitorIPChoosesPublicAddress(t *testing.T) {

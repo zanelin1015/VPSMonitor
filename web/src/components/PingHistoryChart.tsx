@@ -1,15 +1,16 @@
 import { useMemo, useState } from 'react'
 import { Empty } from 'antd'
+import { carrierNames, type NetworkCarrier } from '../lib/networkProbe'
 
 export type PingHistoryMetric = 'latency' | 'loss'
-export type PingPoint = { time: number; latency: number | null; loss: number | null }
-interface Series {
-  name: string
-  points: PingPoint[]
-}
+export type PingPoint = { carrier: NetworkCarrier; time: number; latency: number | null; loss: number | null }
 
 const minuteMS = 60_000
-const colors = ['#408df4', '#24a874', '#d98632', '#aa76dd', '#dc627e', '#2aabb7', '#889b3a', '#7178ed']
+const carriers = [
+  { id: 'telecom', color: '#408df4' },
+  { id: 'unicom', color: '#24a874' },
+  { id: 'mobile', color: '#d98632' },
+] as const
 const shortTime = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', hour: '2-digit', minute: '2-digit', hour12: false })
 const longTime = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false })
 const dateOnly = new Intl.DateTimeFormat('zh-CN', { timeZone: 'Asia/Shanghai', dateStyle: 'short' })
@@ -20,20 +21,18 @@ const right = width - 16
 const top = 12
 const bottom = height - 30
 
-function buildPlot(series: Series[], metric: PingHistoryMetric) {
+function buildPlot(points: PingPoint[], metric: PingHistoryMetric) {
   let ceiling = metric === 'loss' ? 100 : 10
   const availableTimes = new Set<number>()
-  const lines = series.map((line, index) => {
-    const values = new Map<number, number>()
-    for (const point of line.points) {
-      const value = point[metric]
-      if (value == null || !Number.isFinite(value) || !Number.isFinite(point.time)) continue
-      values.set(point.time, value)
-      availableTimes.add(point.time)
-      if (metric === 'latency') ceiling = Math.max(ceiling, value)
-    }
-    return { name: line.name, color: colors[index % colors.length], values }
-  }).filter(line => line.values.size > 0)
+  const lines = new Map(carriers.map(({ id, color }) => [id, { name: carrierNames[id], color, values: new Map<number, number>() }]))
+  for (const point of points) {
+    const line = lines.get(point.carrier)
+    const value = point[metric]
+    if (!line || value == null || !Number.isFinite(value) || !Number.isFinite(point.time)) continue
+    line.values.set(point.time, value)
+    availableTimes.add(point.time)
+    if (metric === 'latency') ceiling = Math.max(ceiling, value)
+  }
   const times = Array.from(availableTimes).sort((a, b) => a - b)
   if (!times.length) return null
 
@@ -53,7 +52,7 @@ function buildPlot(series: Series[], metric: PingHistoryMetric) {
 
   return {
     times, ticks, ceiling, start, end, x, y,
-    lines: lines.map(line => {
+    lines: Array.from(lines.values(), line => {
       const points = Array.from(line.values).sort(([a], [b]) => a - b)
       const path: string[] = []
       const isolated: Array<{ time: number; value: number }> = []
@@ -84,9 +83,9 @@ function nearestSampleTime(times: number[], target: number) {
   return first > 0 && target - before <= time - target ? before : time
 }
 
-export function PingHistoryChart({ series, metric }: { series: Series[]; metric: PingHistoryMetric }) {
+export function PingHistoryChart({ points, metric }: { points: PingPoint[]; metric: PingHistoryMetric }) {
   const [selectedTime, setSelectedTime] = useState<number | null>(null)
-  const plot = useMemo(() => buildPlot(series, metric), [series, metric])
+  const plot = useMemo(() => buildPlot(points, metric), [points, metric])
   if (!plot) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="这个时间段暂无该指标的采样数据" />
 
   const { times, ticks, ceiling, start, end, lines, x, y } = plot

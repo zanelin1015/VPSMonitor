@@ -173,7 +173,8 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual((self.root / "dist/checksums.txt").read_text(), "old checksums")
 
     def test_invalid_arguments_and_empty_notes(self):
-        for args in [("--version",), ("--yes",), ("--version", "0.3.54"), ("--version", "00.3.55"), ("--unknown",)]:
+        for args in [("--version",), ("--yes",), ("--version", "0.3.54"), ("--version", "00.3.55"),
+                     ("--version", "0.4.08"), ("--unknown",)]:
             with self.subTest(args=args): self.run_release(*args, success=False)
         self.notes.write_text(" \n\t")
         self.publish(success=False)
@@ -227,6 +228,14 @@ class ReleaseTests(unittest.TestCase):
         self.assertTrue(changed_paths and all(path.startswith("dist/") for path in changed_paths), "only tracked packaging outputs may remain changed")
         self.assertEqual([args for name, args in self.calls() if name == "npm"], [["ci"], ["run", "test:one"], ["run", "test:two"], ["run", "build"]])
         self.assertNotIn(".DS_Store", self.git("ls-tree", "--name-only", "HEAD"))
+
+    def test_publish_preserves_zero_patch_spelling(self):
+        self.run_release("--version", "0.4.00", "--notes-file", str(self.notes), "--yes")
+        self.assertEqual(self.git("rev-parse", "v0.4.00^{}"), self.git("rev-parse", "HEAD"))
+        for name in ["VERSION", "VERSION.server", "VERSION.client"]:
+            self.assertEqual((self.root / name).read_text(), "0.4.00\n")
+        self.assertIn("0.4.00 → v0.4.1", self.run_release("--dry-run").stdout)
+        self.run_release("--version", "0.4.0", "--dry-run", success=False)
 
     def test_draft_is_not_published(self):
         self.run_release("--version", "v0.3.55", "--notes-file", str(self.notes), "--yes", "--draft")

@@ -98,7 +98,8 @@ func lookupNetworkTestASN(ctx context.Context, ip netip.Addr) int {
 func classifyNetworkTestPath(path *model.AgentNetworkTestPath) {
 	path.RouteType = "unknown"
 	path.Lines = nil
-	observed := make([]int, 0, len(path.Hops))
+	hopsByASN := make(map[int]int)
+	seenIPs := make(map[netip.Addr]bool, len(path.Hops))
 	reached, incomplete := false, false
 	for i := range path.Hops {
 		hop := &path.Hops[i]
@@ -122,36 +123,39 @@ func classifyNetworkTestPath(path *model.AgentNetworkTestPath) {
 			incomplete = true
 			continue
 		}
-		if !slices.Contains(observed, hop.ASN) {
-			observed = append(observed, hop.ASN)
+		if !seenIPs[addr] {
+			seenIPs[addr] = true
+			hopsByASN[hop.ASN]++
 		}
 	}
-	if slices.Contains(observed, 4809) {
+	if hopsByASN[4809] > 0 {
 		path.Lines = append(path.Lines, "CN2")
 		path.RouteType = "optimized"
 	}
-	if slices.Contains(observed, 9929) {
+	if hopsByASN[9929] > 0 {
 		line := "9929"
-		if slices.Contains(observed, 10099) {
+		if hopsByASN[10099] > 0 {
 			line = "9929/10099"
 		}
 		path.Lines = append(path.Lines, line)
 		path.RouteType = "optimized"
-	} else if slices.Contains(observed, 10099) {
+	} else if hopsByASN[10099] > 0 {
 		path.Lines = append(path.Lines, "联通国际 10099")
 	}
-	if slices.Contains(observed, 58807) {
+	if hopsByASN[58807] > 0 {
 		path.Lines = append(path.Lines, "CMIN2")
 		path.RouteType = "optimized"
 	}
-	if len(path.Lines) > 0 || !reached || incomplete || len(observed) < 2 {
+	if len(path.Lines) > 0 || !reached || len(hopsByASN) < 2 {
 		return
 	}
 	for _, standard := range []struct {
 		asn  int
 		line string
 	}{{4134, "电信 163"}, {4837, "联通 169"}, {58453, "移动 CMI"}} {
-		if slices.Contains(observed, standard.asn) {
+		// A complete path needs one carrier hop. Gaps require corroboration
+		// from a second distinct address on the same carrier.
+		if hopsByASN[standard.asn] >= 2 || !incomplete && hopsByASN[standard.asn] == 1 {
 			path.Lines = append(path.Lines, standard.line)
 			path.RouteType = "standard"
 		}

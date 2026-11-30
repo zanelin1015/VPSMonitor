@@ -10,8 +10,9 @@ import { ArrowLeftOutlined, ReloadOutlined, SettingOutlined, SwapOutlined } from
 import type { AgentLogsResponse, XUIAction, XUIClientView, XUINodeView } from '../types';
 import { listPagination } from '../lib/pagination';
 import { AgentCertificatesPanel } from './AgentCertificatesPanel';
-import { AgentNetworkTestTools } from './AgentNetworkTestTools';
+import { AgentRouteCheckPanel } from './AgentRouteCheckPanel';
 import { AgentPingMonitorPanel } from './AgentPingMonitorPanel';
+import { AgentTrafficMonitorPanel } from './AgentTrafficMonitorPanel';
 import { AdminHelpHint } from './AdminHelpHint';
 import { formatBytes, formatSpeed } from '../lib/traffic';
 import { actionKindLabel, actionStatusColor, actionStatusLabel, billingKeyForClient, findClientBilling, formatDateTime, mergeTagOptions, shortJSON } from '../lib/appHelpers';
@@ -25,8 +26,6 @@ import { useCompactLayout } from '../hooks/useCompactLayout'
 import { XUINodeList } from './XUINodeList';
 import { XUIClientConfigModal } from './XUIClientConfigModal';
 import { EntryConnectionSection, type EntryConnectionMode } from './EntryConnectionSection';
-import { RealmTrafficPanel } from './RealmTrafficPanel';
-import { NetworkInterfaceTrafficPanel } from './NetworkInterfaceTrafficPanel';
 
 import { buildHAProxyForwardClients, buildHAProxyForwardNodes, buildRealmForwardClients, buildRealmForwardNodes, filterRealmForwardClients, renderNodeClientHierarchySections } from './AgentDetailHelpers';
 import type { AgentDetailPanelProps } from './AgentDetailPanel.types';
@@ -166,7 +165,9 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
   const savedEntryVisibility = clientEntryVisibility(selectedAgent.entry, selectedAgent.tags)
   const draftEntryVisibility = clientEntryVisibility(entryConfig, managedConfig?.tags || selectedAgent.tags)
   const showEntryTabs = canManageConfig && (savedEntryVisibility.showConnection || draftEntryVisibility.showConnection)
-  const showCertificates = !restrictedView && savedEntryVisibility.showCertificates && draftEntryVisibility.showCertificates
+  const isIXClient = savedEntryVisibility.isIXClient || draftEntryVisibility.isIXClient
+  const showCertificates = !restrictedView && !isIXClient
+  const showPublicNetworkTools = canManageConfig && !isIXClient
   const mappingCount = (scope: 'public' | 'ix' | 'docker') => entryConfig.mappings?.filter((mapping) => mapping.use_for_export && entryMappingScope(mapping) === scope && (scope !== 'public' || publicMappingIsActive(entryConfig, mapping))).length || 0
   const dockerBridge = connection.deployment === 'docker' && connection.docker_network === 'bridge'
   const portPolicyCount = managedConfig?.entry?.network_policy?.rules?.length || selectedAgent.entry?.network_policy?.rules?.length || selectedAgent.network_policy?.rules?.length || 0
@@ -525,7 +526,6 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
       label: 'Realm 转发',
       children: renderManagedConfigSection('realm'),
     }] : []),
-    { key: 'realm-traffic', label: '周期流量', children: <RealmTrafficPanel key={selectedAgentId} agentID={selectedAgentId} /> },
     {
       key: 'realm-nodes',
       label: `节点 (${realmForwardNodes.length})`,
@@ -711,10 +711,22 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
     ] : []),
   ]
 
+  const canViewRealmTraffic = featureEnabled.realm && (canManageConfig || restrictedView)
   const detailTabs: TabsProps['items'] = [
     overviewTab,
-    ...(canManageConfig ? [{ key: 'network-interface-traffic', label: '网卡流量', children: <NetworkInterfaceTrafficPanel key={selectedAgentId} agentID={selectedAgentId} /> }] : []),
-    ...(canManageConfig ? [{ key: 'ping-monitor', label: '网络监控', children: <AgentPingMonitorPanel key={selectedAgentId} agentID={selectedAgentId} active={activeTabKey === 'ping-monitor'} /> }] : []),
+    ...(canManageConfig || canViewRealmTraffic ? [{
+      key: 'traffic-monitor',
+      label: '流量监控',
+      children: <AgentTrafficMonitorPanel key={selectedAgentId} agentID={selectedAgentId} canViewInterfaces={canManageConfig} canViewRealm={canViewRealmTraffic} />,
+    }] : []),
+    ...(showPublicNetworkTools ? [{
+      key: 'ping-monitor',
+      label: '网络监控',
+      children: <Space key={selectedAgentId} direction="vertical" size="middle" style={{ width: '100%' }}>
+        <AgentPingMonitorPanel agentID={selectedAgentId} active={activeTabKey === 'ping-monitor'} />
+        <AgentRouteCheckPanel agentID={selectedAgentId} active={activeTabKey === 'ping-monitor'} />
+      </Space>,
+    }] : []),
     ...xuiTabs,
     ...realmTabs,
     ...haProxyTabs,
@@ -722,11 +734,12 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
     ...portPolicyTabs,
     ...supportTabs,
   ]
+  const requestedTabKey = ['network-interface-traffic', 'realm-traffic'].includes(activeTabKey) ? 'traffic-monitor' : activeTabKey
   const effectiveActiveTabKey = featureEnabled.xui && (activeTabKey === 'xui' || xuiInnerTabKeys.has(activeTabKey))
     ? 'xui'
     : showEntryTabs && ['nat', 'nat-connection', 'nat-port-mapping', 'ix-port-mapping', 'entry-connection'].includes(activeTabKey)
       ? 'nat'
-    : detailTabs.some((item) => item?.key === activeTabKey) ? activeTabKey : 'overview'
+    : detailTabs.some((item) => item?.key === requestedTabKey) ? requestedTabKey : 'overview'
   const canShowXUIControls = !restrictedView && featureEnabled.xui
 
   return (
@@ -740,6 +753,7 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
           <div>
             <Text type="secondary">当前 Client</Text>
             <Title level={4}>{selectedAgent.agent_name || selectedAgent.agent_id}</Title>
+            {(selectedAgent.entry?.classification?.network_lines || []).map(line => <Tag color="cyan" key={line}>{line}</Tag>)}
           </div>
           <Space wrap>
             {canShowXUIControls && selectedAgent.summary.last_collection_err ? (
@@ -748,7 +762,6 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
             <Button icon={<ArrowLeftOutlined />} onClick={onBackToList}>返回 Client 列表</Button>
             {canShowXUIControls ? <Button disabled={!canOpenXUI} onClick={onOpenXUI}>打开 x-ui 面板</Button> : null}
             <Button icon={<ReloadOutlined />} loading={currentAgentLoading} onClick={onRefreshCurrentAgent}>立即获取 Client 信息</Button>
-            {canManageConfig ? <AgentNetworkTestTools agentID={selectedAgentId} /> : null}
             {!restrictedView ? <Button danger onClick={openRealtimeTerminal}>实时 TTY</Button> : null}
             {!restrictedView ? <Button loading={remoteCommandLoading} onClick={openRemoteCommand}>单次命令</Button> : null}
 

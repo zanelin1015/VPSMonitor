@@ -64,7 +64,7 @@ export function clientEntryVisibility(entry?: AgentEntryConfig, tags: string[] =
   const ixRelay = entry?.classification?.purposes?.includes('ix_relay') || tagNames.includes('ix') || tagNames.includes('ix 中转')
   return {
     showConnection: Boolean(ixRelay || connection.ix_enabled || connection.public_access === 'nat' || tagNames.includes('nat')),
-    showCertificates: !(ixRelay || (connection.ix_enabled && connection.public_access === 'none')),
+    isIXClient: Boolean(ixRelay || (connection.ix_enabled && connection.public_access === 'none')),
   }
 }
 

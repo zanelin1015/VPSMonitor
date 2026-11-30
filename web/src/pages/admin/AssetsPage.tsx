@@ -94,6 +94,15 @@ function AgentPurposeTags({ agent }: { agent: DashboardAgentView }) {
   return <>{agent.entry?.classification?.purposes?.map(purpose => <Tag color="blue" key={purpose}>{purposeLabels[purpose]}</Tag>)}</>
 }
 
+function AgentTags({ agent }: { agent: DashboardAgentView }) {
+  const lines = agent.entry?.classification?.network_lines || []
+  const tags = agent.tags?.filter(tag => !lines.includes(tag)) || []
+  return <>
+    {lines.map(line => <Tag color="cyan" key={line}>{line}</Tag>)}
+    {tags.map(tag => <Tag key={tag}>{tag}</Tag>)}
+  </>
+}
+
 function UnavailableMetric({ label, offline }: { label: string; offline: boolean }) {
   const reason = offline ? 'Client 离线，暂无实时数据' : '暂无数据'
   return <Typography.Text type="secondary" title={reason} aria-label={`${label}：${reason}`}>—</Typography.Text>
@@ -300,8 +309,8 @@ export function AssetsPage(props: AssetsPageProps) {
       render: (_, agent) => (
         <Space size={[0, 4]} wrap>
           {filterClassification ? <AgentPurposeTags agent={agent} /> : null}
-          {agent.tags?.length ? (
-            agent.tags.map((tag) => <Tag key={tag}>{tag}</Tag>)
+          {agent.tags?.length || agent.entry?.classification?.network_lines?.length ? (
+            <AgentTags agent={agent} />
           ) : (
             <Typography.Text type="secondary">—</Typography.Text>
           )}
@@ -582,9 +591,7 @@ export function AssetsPage(props: AssetsPageProps) {
             </div>
             <Space wrap>
               {filterClassification ? <AgentPurposeTags agent={agent} /> : null}
-              {agent.tags?.map((tag) => (
-                <Tag key={tag}>{tag}</Tag>
-              ))}
+              <AgentTags agent={agent} />
             </Space>
             {props.canManageConfig ? <Button type="link" onClick={() => setClassificationAgents([agent])}>编辑分类</Button> : null}
             <Button block onClick={() => open(agent)} style={{ marginTop: 12 }}>
