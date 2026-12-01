@@ -330,6 +330,9 @@ func resolveEntryEndpoint(entry AgentEntryConfig, target EntryTarget, scope, fal
 	if out.Address == "" {
 		return fail("缺少对外连接地址")
 	}
+	if scope == EntryScopePublic && c.HasIX() && sameEntryAddress(out.Address, c.IXInternalAddress) {
+		return fail("IX 地址不能用于公网导出")
+	}
 
 	if bridge {
 		docker, ok := preferredEntryMapping(matchingEntryMappings(entry, target, EntryScopeDocker))
@@ -355,6 +358,15 @@ func resolveEntryEndpoint(entry AgentEntryConfig, target EntryTarget, scope, fal
 	}
 	out.Mapped = bridge || publicNAT || hasMapping && scope == EntryScopeIX
 	return out
+}
+
+func sameEntryAddress(a, b string) bool {
+	a = strings.Trim(strings.TrimSuffix(strings.TrimSpace(a), "."), "[]")
+	b = strings.Trim(strings.TrimSuffix(strings.TrimSpace(b), "."), "[]")
+	if ip := net.ParseIP(a); ip != nil {
+		return ip.Equal(net.ParseIP(b))
+	}
+	return strings.EqualFold(a, b)
 }
 
 // ResolveMappedEntryEndpoint resolves an individual address for route matching.

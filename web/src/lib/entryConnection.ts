@@ -182,6 +182,8 @@ export function resolveEntryEndpoint(entry: AgentEntryConfig, target: EntryTarge
     if (!address) return fail('请填写 IX 入口地址')
   }
   if (!address) return fail('缺少对外连接地址')
+  if (scope === 'public' && connection.ix_enabled && connection.ix_internal_address &&
+    normalizedEntryAddress(address) === normalizedEntryAddress(connection.ix_internal_address)) return fail('IX 地址不能用于公网导出')
 
   let hostPort = target.port
   if (bridge) {
@@ -193,6 +195,16 @@ export function resolveEntryEndpoint(entry: AgentEntryConfig, target: EntryTarge
   }
   const external = Boolean(selected && (nat || scope === 'ix'))
   return { ...base, address: address.replace(/^\[|\]$/g, ''), host_port: hostPort, port: external ? selected?.external_port : hostPort, mapped: bridge || external }
+}
+
+function normalizedEntryAddress(value: string) {
+  const host = value.trim().replace(/\.$/, '').replace(/^\[|\]$/g, '').toLowerCase()
+  if (!host.includes(':')) return host
+  try {
+    return new URL(`http://[${host}]`).hostname
+  } catch {
+    return host
+  }
 }
 
 export function formatEntryEndpoint(endpoint?: EntryEndpoint): string {

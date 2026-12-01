@@ -11,7 +11,7 @@ import { type AgentNetworkSummary, formatBytes, formatSpeed } from '../lib/traff
 import { readFinanceVisibilityPreference, writeFinanceVisibilityPreference } from '../lib/financeVisibility'
 import { listPagination } from '../lib/pagination'
 import { useCompactLayout } from '../hooks/useCompactLayout'
-import { CompactDataCardList } from './AgentClientTables'
+import { CompactDataCardList } from './CompactDataCardList'
 
 const { Text } = Typography
 

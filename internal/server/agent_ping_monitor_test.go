@@ -45,7 +45,28 @@ func TestAgentPingMonitorPersistsHeartbeatHistory(t *testing.T) {
 	}
 	const endpoint = "/ping-monitor"
 	call(f.area, "", http.MethodGet, endpoint, nil, http.StatusForbidden)
-	call(f.root, "", http.MethodPut, endpoint, nil, http.StatusMethodNotAllowed)
+	call(f.area, "", http.MethodPut, endpoint, map[string]bool{"enabled": true}, http.StatusForbidden)
+	call(f.root, "", http.MethodPut, endpoint, nil, http.StatusBadRequest)
+	call(f.root, "", http.MethodPatch, endpoint, nil, http.StatusMethodNotAllowed)
+	var heartbeat model.AgentHeartbeatResponse
+	var history struct {
+		Target  string                  `json:"target"`
+		Enabled bool                    `json:"enabled"`
+		Samples []model.AgentPingSample `json:"samples"`
+	}
+	checkTarget := func(t *testing.T, report model.AgentSnapshot, want string) {
+		t.Helper()
+		reply := call("", registered.AgentToken, http.MethodPost, "/heartbeat", report, http.StatusOK)
+		heartbeat = model.AgentHeartbeatResponse{}
+		if err := json.Unmarshal(reply.Body.Bytes(), &heartbeat); err != nil || heartbeat.PingMonitorIP != want {
+			t.Fatalf("heartbeat target = %q, want %q: %v", heartbeat.PingMonitorIP, want, err)
+		}
+	}
+	checkTarget(t, model.AgentSnapshot{AgentID: agentID}, "")
+	purposes := []string{model.AgentPurposeXrayLine}
+	if err := f.s.UpdateAgentClassifications([]string{agentID}, model.AgentClassificationPatch{Purposes: &purposes}, "test"); err != nil {
+		t.Fatal(err)
+	}
 
 	avg := 24.7
 	results := networktest.Rows("forward")
@@ -64,24 +85,12 @@ func TestAgentPingMonitorPersistsHeartbeatHistory(t *testing.T) {
 		{CollectedAt: at.Add(10 * time.Minute), Target: "8.8.8.8", Results: results},
 	}}
 	call("", "wrong-token", http.MethodPost, "/heartbeat", report, http.StatusUnauthorized)
-	reply := call("", registered.AgentToken, http.MethodPost, "/heartbeat", report, http.StatusOK)
-	var heartbeat model.AgentHeartbeatResponse
-	if err := json.Unmarshal(reply.Body.Bytes(), &heartbeat); err != nil || heartbeat.PingMonitorIP != "8.8.8.8" {
-		t.Fatalf("heartbeat did not return Client IP: %#v, %v", heartbeat, err)
-	}
+	checkTarget(t, report, "8.8.8.8")
 	call("", registered.AgentToken, http.MethodPost, "/heartbeat", report, http.StatusOK)
 	remoteAddr = "1.1.1.1:12345"
-	reply = call("", registered.AgentToken, http.MethodPost, "/heartbeat", model.AgentSnapshot{AgentID: agentID}, http.StatusOK)
-	if err := json.Unmarshal(reply.Body.Bytes(), &heartbeat); err != nil || heartbeat.PingMonitorIP != "1.1.1.1" {
-		t.Fatalf("heartbeat kept the previous Client IP: %#v, %v", heartbeat, err)
-	}
-	var history struct {
-		Target  string                  `json:"target"`
-		IXRelay bool                    `json:"ix_relay"`
-		Samples []model.AgentPingSample `json:"samples"`
-	}
-	reply = call(f.root, "", http.MethodGet, endpoint+"?range=1h", nil, http.StatusOK)
-	if err := json.Unmarshal(reply.Body.Bytes(), &history); err != nil || len(history.Samples) != 2 || history.Target != "1.1.1.1" {
+	checkTarget(t, model.AgentSnapshot{AgentID: agentID}, "1.1.1.1")
+	reply := call(f.root, "", http.MethodGet, endpoint+"?range=1h", nil, http.StatusOK)
+	if err := json.Unmarshal(reply.Body.Bytes(), &history); err != nil || !history.Enabled || len(history.Samples) != 2 || history.Target != "1.1.1.1" {
 		t.Fatalf("wrong number of saved samples: %#v, %v", history, err)
 	}
 	first := history.Samples[0]
@@ -96,20 +105,16 @@ func TestAgentPingMonitorPersistsHeartbeatHistory(t *testing.T) {
 		t.Fatal("ping history should be stored separately from the latest heartbeat")
 	}
 
-	purposes := []string{model.AgentPurposeIXRelay}
+	purposes = []string{model.AgentPurposeIXRelay}
 	if err := f.s.UpdateAgentClassifications([]string{agentID}, model.AgentClassificationPatch{Purposes: &purposes}, "test"); err != nil {
 		t.Fatal(err)
 	}
 	checkIX := func(t *testing.T) {
 		t.Helper()
 		report.PingSamples = []model.AgentPingSample{{CollectedAt: at.Add(-time.Minute), Target: "8.8.8.8", Results: results}}
-		reply := call("", registered.AgentToken, http.MethodPost, "/heartbeat", report, http.StatusOK)
-		var heartbeat model.AgentHeartbeatResponse
-		if err := json.Unmarshal(reply.Body.Bytes(), &heartbeat); err != nil || heartbeat.PingMonitorIP != "" {
-			t.Fatalf("IX Client received a probing target: %#v, %v", heartbeat, err)
-		}
-		reply = call(f.root, "", http.MethodGet, endpoint+"?range=1h", nil, http.StatusOK)
-		if err := json.Unmarshal(reply.Body.Bytes(), &history); err != nil || !history.IXRelay || history.Target != "" || len(history.Samples) != 2 {
+		checkTarget(t, report, "")
+		reply := call(f.root, "", http.MethodGet, endpoint+"?range=1h", nil, http.StatusOK)
+		if err := json.Unmarshal(reply.Body.Bytes(), &history); err != nil || history.Enabled || history.Target != "" || len(history.Samples) != 2 {
 			t.Fatalf("IX Client should keep previously saved history without storing new samples: %#v, %v", history, err)
 		}
 	}
@@ -125,6 +130,28 @@ func TestAgentPingMonitorPersistsHeartbeatHistory(t *testing.T) {
 		}
 		checkIX(t)
 	})
+
+	call(f.root, "", http.MethodPut, endpoint, map[string]bool{"enabled": true}, http.StatusOK)
+	checkTarget(t, report, "1.1.1.1")
+	reply = call(f.root, "", http.MethodGet, endpoint+"?range=1h", nil, http.StatusOK)
+	if err := json.Unmarshal(reply.Body.Bytes(), &history); err != nil || !history.Enabled || len(history.Samples) != 3 {
+		t.Fatalf("manually enabled Client did not store samples: %+v, %v", history, err)
+	}
+
+	call(f.root, "", http.MethodPut, endpoint, map[string]bool{"enabled": false}, http.StatusOK)
+	if _, err := testUpdateAgentConfig(f.s, agentID, model.ManagedAgentConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	purposes = []string{model.AgentPurposeXrayLine}
+	if err := f.s.UpdateAgentClassifications([]string{agentID}, model.AgentClassificationPatch{Purposes: &purposes}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	report.PingSamples[0].CollectedAt = at.Add(-2 * time.Minute)
+	checkTarget(t, report, "")
+	reply = call(f.root, "", http.MethodGet, endpoint+"?range=1h", nil, http.StatusOK)
+	if err := json.Unmarshal(reply.Body.Bytes(), &history); err != nil || history.Enabled || len(history.Samples) != 3 {
+		t.Fatalf("manual off should persist across config changes and retain history: %+v, %v", history, err)
+	}
 }
 
 func TestAgentPingMonitorIPChoosesPublicAddress(t *testing.T) {

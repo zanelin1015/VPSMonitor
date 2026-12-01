@@ -373,11 +373,14 @@ func (a *App) handleHeartbeat(w http.ResponseWriter, r *http.Request, agentID st
 	}
 	// Online freshness must be based on the server receive time; VPS clocks can drift.
 	snapshot.ReportedAt = time.Now().UTC()
-	skipPing := cfg.SkipsPublicNetworkChecks()
-	if skipPing {
-		snapshot.PingSamples = nil
-	} else {
+	pingEnabled, err := a.store.AgentPingMonitorEnabled(agentID, cfg.DefaultPingMonitorEnabled())
+	if err != nil {
+		log.Printf("load Ping monitor setting for %s: %v", agentID, err)
+	}
+	if pingEnabled {
 		snapshot.PingSamples = validAgentPingSamples(snapshot.PingSamples, snapshot.ReportedAt)
+	} else {
+		snapshot.PingSamples = nil
 	}
 	if sample := snapshot.NetworkInterfaces; sample != nil {
 		if sample.CollectedAt.IsZero() || sample.CollectedAt.After(snapshot.ReportedAt.Add(2*time.Minute)) {
@@ -409,7 +412,7 @@ func (a *App) handleHeartbeat(w http.ResponseWriter, r *http.Request, agentID st
 	a.maybeStartAgentRouteCheck(cfg, snapshot)
 	go a.alerts.EvaluateAgent(agentID)
 	reply := model.AgentHeartbeatResponse{Status: "accepted"}
-	if !skipPing {
+	if pingEnabled {
 		reply.PingMonitorIP = a.agentPingMonitorIP(snapshot.Summary)
 	}
 	writeJSON(w, http.StatusOK, reply)

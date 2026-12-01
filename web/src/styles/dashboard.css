@@ -1634,3 +1634,6 @@
 .speed-history-plot circle { fill: var(--card); stroke-width: 2; }
 .speed-history-crosshair { stroke: var(--muted); stroke-dasharray: 3 3; }
 .speed-history-tooltip { position: absolute; top: 12px; display: grid; gap: 4px; padding: 8px 12px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); color: var(--text); box-shadow: var(--shadow); font-size: 12px; pointer-events: none; }
+.ping-history-gap { fill: var(--muted); opacity: 0.18; }
+.ping-history-gap-marker { display: inline-block; width: 10px; height: 10px; border-radius: 2px; background: var(--muted); }
+.ping-history-tooltip { max-width: min(360px, calc(100% - 24px)); overflow-wrap: anywhere; }

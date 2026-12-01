@@ -97,10 +97,6 @@ func (a *App) runOnceWithConfig(ctx context.Context, effectiveConfig model.Manag
 	defer a.operationMu.Unlock()
 
 	effectiveConfig = normalizeManagedConfig(effectiveConfig, a.config.AgentID, a.config.AgentName)
-	skipPing := effectiveConfig.SkipsPublicNetworkChecks()
-	if skipPing {
-		a.pingMonitor.setTarget("")
-	}
 	effectiveConfig = enforceExclusiveForwardingMode(effectiveConfig)
 	effectiveConfig.Entry = mergeLocalRealmConfigIntoEntry(effectiveConfig.Entry)
 	a.applyNetworkPolicyIfNeeded(ctx, effectiveConfig.Entry.NetworkPolicy)
@@ -109,16 +105,12 @@ func (a *App) runOnceWithConfig(ctx context.Context, effectiveConfig model.Manag
 	a.executePendingXUIActions(ctx, effectiveConfig)
 	snapshot := a.collect(ctx, effectiveConfig)
 	pendingPing := a.pingMonitor.pendingSamples()
-	if !skipPing {
-		snapshot.PingSamples = pendingPing
-	}
+	snapshot.PingSamples = pendingPing
 	reply, err := a.pushSnapshot(ctx, snapshot)
 	if err != nil {
 		return err
 	}
-	if !skipPing {
-		a.pingMonitor.setTarget(reply.PingMonitorIP)
-	}
+	a.pingMonitor.setTarget(reply.PingMonitorIP)
 	a.pingMonitor.acknowledge(pendingPing)
 	a.collectAndPushAccessLogs(ctx, effectiveConfig.XUI)
 	return nil

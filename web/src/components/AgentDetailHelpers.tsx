@@ -241,17 +241,13 @@ function realmForwardNodeIdentityKey(node: Pick<XUINodeView, 'id' | 'port' | 're
   ].join(':')
 }
 
-export function renderNodeClientHierarchySections(
-  nodes: XUINodeView[],
+export function renderNodeClientHierarchySections<T extends XUINodeView>(
+  nodes: T[],
   clients: XUIClientView[],
-  nodeColumns: ColumnsType<XUINodeView>,
-  _agentLabel: string,
+  nodeColumns: ColumnsType<T>,
   selectedAgentID: string,
   selectedNodeAnchor: string,
   scrollX: number,
-  _clientTabKey: string,
-  _onActiveTabChange: (key: string) => void,
-  _onClientSearchChange: (value: string) => void,
 ) {
   if (!nodes.length) {
     return <Empty description="暂无节点数据" />
@@ -262,7 +258,7 @@ export function renderNodeClientHierarchySections(
         const group = clients.filter((client) => nodeMatchesClient(node, client))
         const nodeLabel = node.remark || node.tag || `Inbound #${node.id || 0}`
         const anchor = nodeElementId(selectedAgentID, nodeLabel)
-        const displayNode: XUINodeView = {
+        const displayNode: T = {
           ...node,
           client_count: Math.max(Number(node.client_count || 0), group.length),
         }

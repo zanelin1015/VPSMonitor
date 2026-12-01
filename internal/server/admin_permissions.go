@@ -279,8 +279,6 @@ func sanitizeXUIOverviewForOperator(overview *model.XUIOverview) {
 		client.IXExportEndpoint = nil
 		client.ImportURL = ""
 		client.ShadowrocketImportURL = ""
-		client.IXImportURL = ""
-		client.IXShadowrocketURL = ""
 		client.AuthUUID = ""
 		client.AuthPassword = ""
 		client.Route = model.XUIRouteTrace{}

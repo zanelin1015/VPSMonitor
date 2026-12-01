@@ -6,7 +6,7 @@ import type { AccessLogEntry, DashboardAgentView } from '../types'
 import type { AccessLogFilters } from '../hooks/useAdminSystemTools'
 import { formatDateTime } from '../lib/appHelpers'
 import { useCompactLayout } from '../hooks/useCompactLayout'
-import { CompactDataCardList } from './AgentClientTables'
+import { CompactDataCardList } from './CompactDataCardList'
 
 const { Text, Title } = Typography
 

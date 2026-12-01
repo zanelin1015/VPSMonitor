@@ -89,8 +89,6 @@ type XUIClientView struct {
 	Flow                  string         `json:"flow,omitempty"`
 	ImportURL             string         `json:"import_url,omitempty"`
 	ShadowrocketImportURL string         `json:"shadowrocket_import_url,omitempty"`
-	IXImportURL           string         `json:"ix_import_url,omitempty"`
-	IXShadowrocketURL     string         `json:"ix_shadowrocket_import_url,omitempty"`
 	LimitIP               int            `json:"limit_ip,omitempty"`
 	TotalGB               int64          `json:"total_gb,omitempty"`
 	TrafficReset          string         `json:"traffic_reset,omitempty"`

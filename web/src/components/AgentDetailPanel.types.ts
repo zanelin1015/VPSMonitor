@@ -33,7 +33,6 @@ export interface AgentDetailPanelProps {
   selectedNodeAnchor: string
   selectedOutboundTag: string
   selectedRuleIndex: number | null
-  selectedTag: string
   tagOptions: string[]
   tagSaving: boolean
   xuiActions: XUIAction[]
@@ -91,7 +90,6 @@ export interface AgentDetailPanelProps {
   onRenewalChange: (patch: Partial<VPSRenewalConfig>) => void
   onSaveManagedConfigSection: (section: ConfigSectionKey, draftOverride?: ManagedAgentConfig) => void
   onSavePrimaryDomain: (value: string) => void
-  onSelectTag: (tag: string) => void
   onTagsChange: (values: string[]) => void
   onSaveAreaTags?: (values: string[]) => void
   onXUIChange: (patch: Partial<XUIConfig>) => void

@@ -27,7 +27,6 @@ type Options = Pick<
   | 'selectedNodeAnchor'
   | 'selectedOutboundTag'
   | 'selectedRuleIndex'
-  | 'selectedTag'
   | 'setActiveTabKey'
   | 'setClientSearch'
 > &
@@ -113,7 +112,7 @@ type Options = Pick<
   > &
   Pick<
     ReturnType<typeof createAppNavigationHandlers>,
-    'jumpToNode' | 'jumpToOutbound' | 'jumpToRule' | 'openCustomerAuthorization' | 'selectDashboardTag'
+    'jumpToNode' | 'jumpToOutbound' | 'jumpToRule' | 'openCustomerAuthorization'
   > &
   Pick<ReturnType<typeof useAdminSession>, 'setAdminUser'> & {
     canManageSystem: boolean
@@ -154,7 +153,6 @@ export function buildAgentDetailProps({
   selectedNodeAnchor,
   selectedOutboundTag,
   selectedRuleIndex,
-  selectedTag,
   tagOptions,
   tagSaving,
   xuiActions,
@@ -212,7 +210,6 @@ export function buildAgentDetailProps({
   scheduleXUIActionResultRefresh,
   saveManagedConfigSection,
   savePrimaryDomain,
-  selectDashboardTag,
   setTagOptions,
   saveAreaAgentTags,
 }: Options): AgentDetailPanelProps {
@@ -247,7 +244,6 @@ export function buildAgentDetailProps({
     selectedNodeAnchor: selectedNodeAnchor,
     selectedOutboundTag: selectedOutboundTag,
     selectedRuleIndex: selectedRuleIndex,
-    selectedTag: selectedTag,
     tagOptions: tagOptions,
     tagSaving: tagSaving,
     xuiActions: xuiActions,
@@ -366,7 +362,6 @@ export function buildAgentDetailProps({
     },
     onSaveManagedConfigSection: (section, draftOverride) => void saveManagedConfigSection(section, draftOverride),
     onSavePrimaryDomain: savePrimaryDomain,
-    onSelectTag: selectDashboardTag,
     onTagsChange: (values) => {
       setTagOptions((current) => mergeTagOptions(current, values))
       updateManagedConfig((current) => ({ ...current, tags: values }))

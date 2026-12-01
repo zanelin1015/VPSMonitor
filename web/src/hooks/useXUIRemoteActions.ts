@@ -8,6 +8,7 @@ import type { RoutingRulesDeletePayload } from '../lib/routingRules'
 import type { RoutingRuleUpdatePayload } from '../lib/routingRuleEditor'
 import type { OutboundsDeletePayload } from '../lib/outbounds'
 import { buildManualClientTrafficResetAction } from '../lib/clientTrafficReset'
+import { xuiClientActionKey } from '../lib/clientConfig'
 
 type LoadOptions = { silent?: boolean }
 type LoadAgentResource = (agentID: string, options?: LoadOptions) => Promise<void>
@@ -297,8 +298,4 @@ export function useXUIRemoteActions(input: {
     setXUIClientEnabled,
     manualResetXUIClientTraffic,
   }
-}
-
-function xuiClientActionKey(record: XUIClientView): string {
-  return [record.inbound_id, record.inbound_tag || '', record.client_id || record.auth_uuid || record.auth_password || '', record.email || ''].join(':')
 }

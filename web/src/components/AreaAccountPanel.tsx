@@ -9,7 +9,7 @@ import type { ColumnsType } from 'antd/es/table'
 import { listPagination } from '../lib/pagination'
 import { useCompactLayout } from '../hooks/useCompactLayout'
 import { useListPagination } from '../hooks/useListPagination'
-import { CompactDataCardList } from './AgentClientTables'
+import { CompactDataCardList } from './CompactDataCardList'
 
 const { Text, Title } = Typography
 type AgentOptions = Array<{ value: string; label: string }>

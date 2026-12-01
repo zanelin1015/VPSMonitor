@@ -205,26 +205,20 @@ func appendResolvedForwardedClients(overview *model.XUIOverview, context forward
 		if !realmClientMatchesNode(client, entry.Resolution.FinalNode) {
 			continue
 		}
-		sourceURL := firstNonEmptyString(client.ImportURL, client.IXImportURL, context.templateURLs[targetAgentID][customerAssignmentKey(targetAgentID, client.InboundID, client.Email)])
+		sourceURL := firstNonEmptyString(client.ImportURL, context.templateURLs[targetAgentID][customerAssignmentKey(targetAgentID, client.InboundID, client.Email)])
 		sourceClient := client
 		sourceClient.ExportEndpoint = &endpoint
 		sourceClient.IXExportEndpoint = ixEndpoint
 		sourceClient.ImportURL = ""
 		sourceClient.ShadowrocketImportURL = ""
-		sourceClient.IXImportURL = ""
-		sourceClient.IXShadowrocketURL = ""
 		importName := ""
 		if strings.EqualFold(entry.ForwardType, "realm") {
 			importName = realmForwardedImportName(entry, client, context.agentMap)
 		}
-		shadowURL := firstNonEmptyString(client.ShadowrocketImportURL, client.IXShadowrocketURL, model.ShadowrocketImportURL(sourceURL, context.xrayVersions[targetAgentID]))
+		shadowURL := firstNonEmptyString(client.ShadowrocketImportURL, model.ShadowrocketImportURL(sourceURL, context.xrayVersions[targetAgentID]))
 		if endpoint.Error == "" {
 			sourceClient.ImportURL = rewriteCustomerImportURLWithName(sourceURL, endpoint.Address, endpoint.Port, importName)
 			sourceClient.ShadowrocketImportURL = rewriteCustomerImportURLWithName(shadowURL, endpoint.Address, endpoint.Port, importName)
-		}
-		if ixEndpoint != nil && ixEndpoint.Error == "" {
-			sourceClient.IXImportURL = rewriteCustomerImportURLWithName(sourceURL, ixEndpoint.Address, ixEndpoint.Port, importName)
-			sourceClient.IXShadowrocketURL = rewriteCustomerImportURLWithName(shadowURL, ixEndpoint.Address, ixEndpoint.Port, importName)
 		}
 		sourceClient.InboundID = entry.ListenPort
 		sourceClient.InboundTag = entry.InboundTag(client)

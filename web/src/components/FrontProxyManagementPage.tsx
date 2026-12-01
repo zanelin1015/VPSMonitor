@@ -9,7 +9,7 @@ import { listPagination } from '../lib/pagination'
 import { useCompactLayout } from '../hooks/useCompactLayout'
 import { useListPagination } from '../hooks/useListPagination'
 import { AdminHelpHint } from './AdminHelpHint'
-import { CompactDataCardList } from './AgentClientTables'
+import { CompactDataCardList } from './CompactDataCardList'
 
 const { Text, Title } = Typography
 

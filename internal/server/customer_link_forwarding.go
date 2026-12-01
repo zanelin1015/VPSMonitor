@@ -265,10 +265,6 @@ func rewriteCustomerImportURLWithName(rawURL string, host string, port int, name
 	return parsed.String()
 }
 
-func rewriteCustomerVMessImportURL(rawURL string, host string, port int) string {
-	return rewriteCustomerVMessImportURLWithName(rawURL, host, port, "")
-}
-
 func rewriteCustomerVMessImportURLWithName(rawURL string, host string, port int, name string) string {
 	payload := strings.TrimSpace(rawURL[len("vmess://"):])
 	decoded, err := decodeCustomerVMessPayload(payload)

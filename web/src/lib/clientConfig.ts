@@ -17,6 +17,10 @@ export function accountBasedClient(record: XUIClientView) {
   return ['http', 'socks', 'socks5'].includes((record.protocol || '').toLowerCase())
 }
 
+export function xuiClientActionKey(record: XUIClientView): string {
+  return [record.inbound_id, record.inbound_tag || '', record.client_id || record.auth_uuid || record.auth_password || '', record.email || ''].join(':')
+}
+
 export function createClientConfigDraft(record: XUIClientView, billing?: XUIClientBillingConfig): ClientConfigDraft {
   const normalized = normalizeClientBillings([{ ...defaultClientBilling(record), ...billing }])[0]
   const start = effectiveClientBillingStartTime(normalized, record.expiry_time || 0)

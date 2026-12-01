@@ -134,9 +134,9 @@ func TestForwardedOverviewUsesEntryMapping(t *testing.T) {
 			entry.SourceAgent.Entry.Connection = model.EntryConnectionConfig{PublicAccess: "none", IXEnabled: true, IXInternalAddress: "10.0.0.12"}
 			overview = &model.XUIOverview{}
 			appendResolvedForwardedClients(overview, context, map[string]int{}, entry)
-			if len(overview.Clients) != 1 || overview.Clients[0].ImportURL != "" || !strings.Contains(overview.Clients[0].IXImportURL, "@10.0.0.12:30001?") ||
-				overview.Nodes[0].IXExportEndpoint.Port != 30001 {
-				t.Fatalf("IX-only forwarding view did not isolate its link: %+v", overview)
+			if len(overview.Clients) != 1 || overview.Clients[0].ImportURL != "" || overview.Clients[0].ShadowrocketImportURL != "" ||
+				len(overview.Nodes) != 1 || overview.Nodes[0].IXExportEndpoint == nil || overview.Nodes[0].IXExportEndpoint.Port != 30001 {
+				t.Fatalf("IX-only forwarding should keep its internal endpoint without a link: %+v", overview)
 			}
 			publicEntry := resolveForwardPublicEntry(entry.SourceAgent, kind, entry.RuleID, entry.ListenPort, entry.Network, "outer.example.com")
 			if publicEntry.Error == "" || publicEntry.Host != "" || !internalCustomerEntrance(entry.SourceAgent, model.CustomerRouteConfig{Visibility: "public"}) {

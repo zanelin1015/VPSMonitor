@@ -266,13 +266,31 @@ func TestBuildXUIOverviewImportURLUsesConfiguredDomain(t *testing.T) {
 		},
 	}
 
-	overview := BuildXUIOverviewWithOptions(snapshot, XUIOverviewOptions{Entry: model.AgentEntryConfig{ImportDomain: "links.example.com"}})
+	entry := model.AgentEntryConfig{
+		ImportDomain: "links.example.com",
+		Connection:   model.EntryConnectionConfig{PublicAccess: "direct", IXEnabled: true, IXInternalAddress: "ix.example.com"},
+	}
+	overview := BuildXUIOverviewWithOptions(snapshot, XUIOverviewOptions{Entry: entry})
 	if overview == nil || len(overview.Clients) != 1 {
 		t.Fatalf("expected overview client")
 	}
 	parsed := mustParseURL(t, overview.Clients[0].ImportURL)
 	if got := parsed.Hostname(); got != "links.example.com" {
 		t.Fatalf("expected configured import domain, got %q", got)
+	}
+	for _, publicAccess := range []string{"direct", "none"} {
+		entry.Connection.PublicAccess = publicAccess
+		entry.ImportDomain = "IX.EXAMPLE.COM."
+		result := BuildXUIOverviewWithOptions(snapshot, XUIOverviewOptions{Entry: entry})
+		client := result.Clients[0]
+		if client.ImportURL != "" || client.ShadowrocketImportURL != "" ||
+			result.Nodes[0].IXExportEndpoint == nil || result.Nodes[0].IXExportEndpoint.Address != "ix.example.com" {
+			t.Fatalf("%s: expected internal IX endpoint and no client URL: %+v", publicAccess, client)
+		}
+		payload, err := json.Marshal(client)
+		if err != nil || strings.Contains(string(payload), "ix_import_url") || strings.Contains(string(payload), "ix_shadowrocket_import_url") {
+			t.Fatalf("%s: unexpected client export fields: %s, %v", publicAccess, payload, err)
+		}
 	}
 }
 

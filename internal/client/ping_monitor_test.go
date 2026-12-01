@@ -12,7 +12,7 @@ import (
 	"bridge-core/internal/model"
 )
 
-func TestPingMonitorAdoptsHeartbeatIPAndSkipsIX(t *testing.T) {
+func TestPingMonitorUsesServerTargetForIXAndStopsWhenCleared(t *testing.T) {
 	const agentID = "ping"
 	responses := make(chan string, 1)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -47,7 +47,8 @@ func TestPingMonitorAdoptsHeartbeatIPAndSkipsIX(t *testing.T) {
 	run("ping.example.net", "")
 	run("1.1.1.1", "1.1.1.1")
 	cfg.Entry.Classification = &model.AgentClassification{Purposes: []string{model.AgentPurposeIXRelay}}
-	run("8.8.8.8", "")
+	run("8.8.8.8", "8.8.8.8")
+	run("", "")
 }
 
 func TestPingMonitorAcknowledgesOnlySentSamples(t *testing.T) {

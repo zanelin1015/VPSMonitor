@@ -35,7 +35,7 @@ import { FrontendSettingsPanel, ScheduledTasksPanel } from '../components/AdminM
 import type { AdminWorkbenchDashboard } from '../components/DashboardWorkbench'
 import { AgentRail } from '../components/DashboardAgentRail'
 import { OverviewSummaryCard } from '../components/DashboardOverviewSummary'
-import { renderCNFlowPanel } from '../components/DashboardTopologyPanels'
+import { renderCNFlowPanel } from '../components/CNFlowPanel'
 import { LoginScreen } from '../components/LoginScreen'
 
 const AssetsPage = lazy(() => import('../pages/admin/AssetsPage').then((module) => ({ default: module.AssetsPage })))

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { SupportMessage, SupportThreadResponse } from '../types'
+import type { SupportCustomerMessageResponse, SupportMessage, SupportThreadResponse } from '../types'
 import { fetchJSON } from '../lib/appHelpers'
 
 export type SupportIdentity = 'customer' | 'guest'
@@ -64,7 +64,7 @@ export function useSupportThread(identity: SupportIdentity, scopeToken?: string)
     sendingRef.current = true
     setSending(true)
     try {
-      await fetchJSON<SupportMessage>(supportURL(identity, scopeToken, '/messages'), {
+      await fetchJSON<SupportMessage | SupportCustomerMessageResponse>(supportURL(identity, scopeToken, '/messages'), {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ body }),
       })
       if (!mountedRef.current) return

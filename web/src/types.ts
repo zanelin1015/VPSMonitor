@@ -1045,8 +1045,6 @@ export interface XUIClientView {
   flow?: string
   import_url?: string
   shadowrocket_import_url?: string
-  ix_import_url?: string
-  ix_shadowrocket_import_url?: string
   limit_ip?: number
   total_gb?: number
   traffic_reset?: 'never' | 'hourly' | 'daily' | 'weekly' | 'monthly' | string

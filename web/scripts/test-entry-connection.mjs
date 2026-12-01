@@ -46,6 +46,9 @@ try {
   ] }
   assert.equal(lib.formatEntryEndpoint(lib.resolveEntryEndpoint(mixedEntry, ixTarget)), 'nat.example.com:31225')
   assert.equal(lib.formatEntryEndpoint(lib.resolveEntryEndpoint(mixedEntry, ixTarget, '', 'ix')), '10.0.0.12:21225')
+  const ixAsPublic = { connection: { ...ixEntry.connection, public_access: 'direct' } }
+  assert.match(lib.resolveEntryEndpoint(ixAsPublic, ixTarget, '10.0.0.12').error, /IX 地址不能用于公网导出/)
+  assert.equal(lib.formatEntryEndpoint(lib.resolveEntryEndpoint(ixAsPublic, ixTarget, '', 'ix')), '10.0.0.12:12255')
   const directEntry = { ...mixedEntry, connection: { ...mixedEntry.connection, public_access: 'direct', public_address: 'direct.example.com' } }
   directEntry.mappings = mixedEntry.mappings.map((mapping) => ({ ...mapping, address: 'old-nat.example.com' }))
   assert.equal(lib.formatEntryEndpoint(lib.resolveEntryEndpoint(directEntry, ixTarget)), 'direct.example.com:12255')

@@ -1,13 +1,14 @@
 import { useAgentRoutingTools } from './useAgentRoutingTools'
 import { useAgentTerminalTools } from './useAgentTerminalTools';
-import { buildAgentClientTables, CompactDataCardList } from './AgentClientTables';
+import { AgentClientList, buildAgentClientTables } from './AgentClientTables';
+import { buildForwardClientTabs } from './AgentForwardClientTabs';
 import { useEffect, useState } from 'react';
 import { Alert, Button, Card, Empty, Input, Modal, Popconfirm, Select, Space, Table, Tabs, Tag, Typography } from 'antd';
 import type { TabsProps } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { ArrowLeftOutlined, ReloadOutlined, SettingOutlined, SwapOutlined } from '@ant-design/icons';
 
-import type { AgentLogsResponse, XUIAction, XUIClientView, XUINodeView } from '../types';
+import type { AgentLogsResponse, XUIAction, XUIClientView } from '../types';
 import { listPagination } from '../lib/pagination';
 import { AgentCertificatesPanel } from './AgentCertificatesPanel';
 import { AgentRouteCheckPanel } from './AgentRouteCheckPanel';
@@ -20,7 +21,7 @@ import { formatBytes, formatSpeed } from '../lib/traffic';
 import { actionKindLabel, actionStatusColor, actionStatusLabel, billingKeyForClient, findClientBilling, formatDateTime, mergeTagOptions, shortJSON } from '../lib/appHelpers';
 import { buildCertificateDomainOptions } from '../lib/managedConfigHelpers';
 import { clientEntryVisibility, entryMappingScope, normalizeEntryAccess, publicMappingIsActive } from '../lib/entryConnection';
-import { renderGlobalOverviewPanel } from './DashboardTopologyPanels';
+import { AgentConnectionOverview } from './AgentConnectionOverview';
 import { FeatureSwitch } from './AgentDetailTerminal';
 import { ManagedConfigPanel } from './ManagedConfigPanel';
 import { useCompactLayout } from '../hooks/useCompactLayout'
@@ -63,7 +64,6 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
     selectedAgent,
     selectedAgentId,
     selectedNodeAnchor,
-    selectedTag,
     tagOptions,
     tagSaving,
     xuiActions,
@@ -113,7 +113,6 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
     onRenewalChange,
     onSaveManagedConfigSection,
     onSavePrimaryDomain,
-    onSelectTag,
     onTagsChange,
     onSaveAreaTags,
     onXUIChange,
@@ -146,14 +145,6 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
   const haProxyForwardNodes = buildHAProxyForwardNodes(dashboardView, overview?.nodes || [])
   const haProxyForwardClients = buildHAProxyForwardClients(dashboardView, overview?.clients || [])
   const haProxyFilteredClients = filterRealmForwardClients(haProxyForwardClients, clientSearch)
-  const currentAgentTagSet = new Set(selectedAgent.tags || [])
-  const currentAgentDashboardView = dashboardView
-    ? {
-        ...dashboardView,
-        tags: dashboardView.tags.filter((tag) => currentAgentTagSet.has(tag.tag)),
-      }
-    : null
-
   const currentPrimaryDomain = managedConfig?.entry?.import_domain || selectedAgent.entry?.import_domain || ''
   const entryConfig = managedConfig?.entry || selectedAgent.entry || {}
   const featureEnabled = {
@@ -169,7 +160,6 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
   const showEntryTabs = canManageConfig && (savedEntryVisibility.showConnection || draftEntryVisibility.showConnection)
   const isIXClient = savedEntryVisibility.isIXClient || draftEntryVisibility.isIXClient
   const showCertificates = !restrictedView && !isIXClient
-  const showPublicNetworkTools = canManageConfig && !isIXClient
   const mappingCount = (scope: 'public' | 'ix' | 'docker') => entryConfig.mappings?.filter((mapping) => mapping.use_for_export && entryMappingScope(mapping) === scope && (scope !== 'public' || publicMappingIsActive(entryConfig, mapping))).length || 0
   const dockerBridge = connection.deployment === 'docker' && connection.docker_network === 'bridge'
   const portPolicyCount = managedConfig?.entry?.network_policy?.rules?.length || selectedAgent.entry?.network_policy?.rules?.length || selectedAgent.network_policy?.rules?.length || 0
@@ -381,16 +371,9 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
       <Space direction="vertical" size="middle" style={{ width: '100%' }}>
         {featureSwitchPanel}
         {internalOverviewStats}
-        {!restrictedView ? renderGlobalOverviewPanel({
-          dashboardView: currentAgentDashboardView,
-          selectedTag,
-          links: currentAgentLinks,
-          onSelectTag: (value) => onSelectTag(value),
-          scopeAgentID: selectedAgentId,
-          scopeAgentName: selectedAgent.agent_name || selectedAgent.agent_id,
-          showRealm: featureEnabled.realm,
-          showMatchedLinks: featureEnabled.xui,
-        }) : null}
+        {!restrictedView && featureEnabled.realm && (
+          <AgentConnectionOverview dashboardView={dashboardView} agentID={selectedAgentId} links={currentAgentLinks} showMatchedLinks={featureEnabled.xui} />
+        )}
       </Space>
     ),
   }
@@ -454,13 +437,9 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
             nodes,
             filteredClients,
             nodeColumns,
-            selectedAgent.customer_display_name || selectedAgent.agent_name || selectedAgent.agent_id,
             selectedAgentId,
             selectedNodeAnchor,
             restrictedView ? 800 : 1600,
-            'clients',
-            onActiveTabChange,
-            onClientSearchChange,
           )}
         </XUINodeList>
       ) : (
@@ -473,26 +452,7 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
       children: overview ? (
         <Space direction="vertical" style={{ width: '100%' }} size="middle">
           <Input.Search allowClear style={{ minWidth: 280 }} placeholder="按邮箱、备注、节点标签筛选客户端" value={clientSearch} onChange={(event) => onClientSearchChange(event.target.value)} />
-          {compactLayout ? (
-            <CompactDataCardList
-              columns={visibleClientColumns}
-              dataSource={filteredClients}
-              rowKey={(record) => `${record.realm_target_agent_id || ''}-${record.inbound_id}-${record.inbound_tag || ''}-${record.email || record.comment || record.sub_id || ''}`}
-            />
-          ) : (
-            <Table
-              className="xui-client-table"
-              rowKey={(record) => `${record.realm_target_agent_id || ''}-${record.inbound_id}-${record.inbound_tag || ''}-${record.email || record.comment || record.sub_id || ''}`}
-              columns={visibleClientColumns}
-              dataSource={filteredClients}
-              pagination={false}
-              tableLayout="fixed"
-              // Let rc-table measure the declared column widths intrinsically. A
-              // numeric x value equal to their sum can leave the sticky layer
-              // with a stale scroll range after a fast right-to-left fling.
-              scroll={{ x: 'max-content' }}
-            />
-          )}
+          <AgentClientList key={selectedAgentId} columns={visibleClientColumns} dataSource={filteredClients} search={clientSearch} compact={compactLayout} />
         </Space>
       ) : (
         <Empty description="暂无客户端数据" />
@@ -522,59 +482,30 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
     ),
   }] : []
 
+  const forwardTabOptions = {
+    agentID: selectedAgentId,
+    selectedNodeAnchor,
+    scrollWidth: restrictedView ? 760 : 1120,
+    compact: compactLayout,
+    search: clientSearch,
+    onSearchChange: onClientSearchChange,
+  }
+
   const realmTabs: TabsProps['items'] = featureEnabled.realm ? [
     ...(canManageConfig ? [{
       key: 'realm-forwarding',
       label: 'Realm 转发',
       children: renderManagedConfigSection('realm'),
     }] : []),
-    {
-      key: 'realm-nodes',
-      label: `节点 (${realmForwardNodes.length})`,
-      children: realmForwardNodes.length ? (
-        renderNodeClientHierarchySections(
-          realmForwardNodes,
-          realmFilteredClients,
-          visibleRealmNodeColumns as ColumnsType<XUINodeView>,
-          selectedAgent.customer_display_name || selectedAgent.agent_name || selectedAgent.agent_id,
-          selectedAgentId,
-          selectedNodeAnchor,
-          restrictedView ? 760 : 1120,
-          'realm-clients',
-          onActiveTabChange,
-          onClientSearchChange,
-        )
-      ) : (
-        <Empty description="暂无通过 Realm 转发命中的节点" />
-      ),
-    },
-    {
-      key: 'realm-clients',
-      label: `客户端 (${realmForwardClients.length})`,
-      children: realmForwardClients.length ? (
-        <Space direction="vertical" style={{ width: '100%' }} size="middle">
-          <Input.Search allowClear style={{ minWidth: 280 }} placeholder="按邮箱、备注、节点标签筛选 Realm 命中客户端" value={clientSearch} onChange={(event) => onClientSearchChange(event.target.value)} />
-          {compactLayout ? (
-            <CompactDataCardList
-              columns={visibleRealmClientColumns}
-              dataSource={realmFilteredClients}
-              rowKey={(record) => `${record.realm_target_agent_id || ''}-${record.inbound_id}-${record.inbound_tag || ''}-${record.email || record.comment || record.sub_id || ''}`}
-            />
-          ) : (
-            <Table
-              className="xui-client-table agent-forward-client-table"
-              rowKey={(record) => `${record.realm_target_agent_id || ''}-${record.inbound_id}-${record.inbound_tag || ''}-${record.email || record.comment || record.sub_id || ''}`}
-              columns={visibleRealmClientColumns}
-              dataSource={realmFilteredClients}
-              pagination={false}
-              scroll={{ x: restrictedView ? 760 : 1120 }}
-            />
-          )}
-        </Space>
-      ) : (
-        <Empty description="暂无通过 Realm 转发命中的客户端" />
-      ),
-    },
+    ...buildForwardClientTabs({
+      ...forwardTabOptions,
+      kind: 'realm',
+      nodes: realmForwardNodes,
+      clientCount: realmForwardClients.length,
+      filteredClients: realmFilteredClients,
+      nodeColumns: visibleRealmNodeColumns,
+      clientColumns: visibleRealmClientColumns,
+    }),
   ] : []
 
   const entryInnerTabs: TabsProps['items'] = [
@@ -608,53 +539,15 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
       label: `HAProxy 主备 (${managedConfig?.entry?.haproxy?.rules?.length || 0})`,
       children: renderManagedConfigSection('haproxy'),
     }] : []),
-    {
-      key: 'haproxy-nodes',
-      label: `节点 (${haProxyForwardNodes.length})`,
-      children: haProxyForwardNodes.length ? (
-        renderNodeClientHierarchySections(
-          haProxyForwardNodes,
-          haProxyFilteredClients,
-          visibleHAProxyNodeColumns as ColumnsType<XUINodeView>,
-          selectedAgent.customer_display_name || selectedAgent.agent_name || selectedAgent.agent_id,
-          selectedAgentId,
-          selectedNodeAnchor,
-          restrictedView ? 760 : 1120,
-          'haproxy-clients',
-          onActiveTabChange,
-          onClientSearchChange,
-        )
-      ) : (
-        <Empty description="暂无通过 HAProxy 转发命中的节点" />
-      ),
-    },
-    {
-      key: 'haproxy-clients',
-      label: `客户端 (${haProxyForwardClients.length})`,
-      children: haProxyForwardClients.length ? (
-        <Space direction="vertical" style={{ width: '100%' }} size="middle">
-          <Input.Search allowClear style={{ minWidth: 280 }} placeholder="按邮箱、备注、节点标签筛选 HAProxy 命中客户端" value={clientSearch} onChange={(event) => onClientSearchChange(event.target.value)} />
-          {compactLayout ? (
-            <CompactDataCardList
-              columns={visibleHAProxyClientColumns}
-              dataSource={haProxyFilteredClients}
-              rowKey={(record) => `${record.realm_target_agent_id || ''}-${record.inbound_id}-${record.inbound_tag || ''}-${record.email || record.comment || record.sub_id || ''}`}
-            />
-          ) : (
-            <Table
-              className="xui-client-table agent-forward-client-table"
-              rowKey={(record) => `${record.realm_target_agent_id || ''}-${record.inbound_id}-${record.inbound_tag || ''}-${record.email || record.comment || record.sub_id || ''}`}
-              columns={visibleHAProxyClientColumns}
-              dataSource={haProxyFilteredClients}
-              pagination={false}
-              scroll={{ x: restrictedView ? 760 : 1120 }}
-            />
-          )}
-        </Space>
-      ) : (
-        <Empty description="暂无通过 HAProxy 转发命中的客户端" />
-      ),
-    },
+    ...buildForwardClientTabs({
+      ...forwardTabOptions,
+      kind: 'haproxy',
+      nodes: haProxyForwardNodes,
+      clientCount: haProxyForwardClients.length,
+      filteredClients: haProxyFilteredClients,
+      nodeColumns: visibleHAProxyNodeColumns,
+      clientColumns: visibleHAProxyClientColumns,
+    }),
   ] : []
 
   const portPolicyTabs: TabsProps['items'] = featureEnabled.port_policy && canManageConfig ? [{
@@ -721,12 +614,12 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
       label: '流量监控',
       children: <AgentTrafficMonitorPanel key={selectedAgentId} agentID={selectedAgentId} canViewInterfaces={canManageConfig} canViewRealm={canViewRealmTraffic} />,
     }] : []),
-    ...(showPublicNetworkTools ? [{
+    ...(canManageConfig ? [{
       key: 'ping-monitor',
       label: '网络监控',
       children: <Space key={selectedAgentId} direction="vertical" size="middle" style={{ width: '100%' }}>
         <AgentPingMonitorPanel agentID={selectedAgentId} active={activeTabKey === 'ping-monitor'} />
-        {showsAgentRouteTypes(selectedAgent) ? <AgentRouteCheckPanel agentID={selectedAgentId} active={activeTabKey === 'ping-monitor'} /> : null}
+        {!isIXClient && showsAgentRouteTypes(selectedAgent) ? <AgentRouteCheckPanel agentID={selectedAgentId} active={activeTabKey === 'ping-monitor'} /> : null}
       </Space>,
     }] : []),
     ...xuiTabs,

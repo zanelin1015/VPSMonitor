@@ -23,10 +23,14 @@ type AgentClassification struct {
 }
 
 func (cfg ManagedAgentConfig) NeedsRouteCheck() bool {
-	return cfg.supportsRouteCheck() && !cfg.hasRecordedNetworkLines()
+	return cfg.isPublicXrayLine() && !cfg.hasRecordedNetworkLines()
 }
 
-func (cfg ManagedAgentConfig) supportsRouteCheck() bool {
+func (cfg ManagedAgentConfig) DefaultPingMonitorEnabled() bool {
+	return cfg.isPublicXrayLine()
+}
+
+func (cfg ManagedAgentConfig) isPublicXrayLine() bool {
 	classification := cfg.Entry.Classification
 	if classification == nil || !slices.Contains(classification.Purposes, AgentPurposeXrayLine) ||
 		slices.Contains(classification.Purposes, AgentPurposeDomesticEntry) {
@@ -40,7 +44,7 @@ func (cfg ManagedAgentConfig) supportsRouteCheck() bool {
 }
 
 func (cfg ManagedAgentConfig) AllowsRouteRetry() bool {
-	if !cfg.supportsRouteCheck() {
+	if !cfg.isPublicXrayLine() {
 		return false
 	}
 	return !slices.ContainsFunc(cfg.Entry.Classification.Purposes, func(purpose string) bool {

@@ -1,14 +1,17 @@
-import { Badge, Button, Popconfirm, Space, Switch, Tag, Tooltip, Typography } from 'antd';
-import type { ColumnType, ColumnsType } from 'antd/es/table';
+import { Badge, Button, Empty, Pagination, Popconfirm, Space, Switch, Table, Tag, Tooltip, Typography } from 'antd';
+import type { ColumnsType } from 'antd/es/table';
 import { ReloadOutlined } from '@ant-design/icons';
 import type { XUIClientView, XUINodeView } from '../types';
 import { clientBidirectionalTrafficTotal, formatBytes } from '../lib/traffic';
 import { defaultClientBilling, effectiveClientBillingExpiryTime, effectiveClientBillingStartTime, findClientBilling, formatExpiryTime, formatRelativeTime, isClientOnline, normalizeClientTrafficMultiplier } from '../lib/appHelpers';
 import { RouteBadge } from './RouteBadge';
-import { beijingDateInput, clientConfigSaveStatus } from '../lib/clientConfig';
+import { CompactDataCardList } from './CompactDataCardList';
+import { accountBasedClient, beijingDateInput, clientConfigSaveStatus, xuiClientActionKey } from '../lib/clientConfig';
 import { clientTrafficResetSummary } from '../lib/clientTrafficReset';
+import { listPagination } from '../lib/pagination';
+import { useListPagination } from '../hooks/useListPagination';
 import { type HAProxyForwardClientView, type HAProxyForwardNodeView, type RealmForwardClientView, type RealmForwardNodeView } from './AgentDetailHelpers';
-import type { Dispatch, Key, ReactNode, SetStateAction } from 'react'
+import type { Dispatch, SetStateAction } from 'react'
 import type { AgentDetailPanelProps } from './AgentDetailPanel.types'
 
 const { Text } = Typography
@@ -36,63 +39,50 @@ function billingCycleLabel(cycle?: string): string {
   }
 }
 
-function isAccountBasedProxyClient(client: XUIClientView): boolean {
-  return ['http', 'socks', 'socks5'].includes((client.protocol || '').toLowerCase())
-}
-
-function leafColumns<T>(columns: ColumnsType<T>): ColumnType<T>[] {
-  return columns.filter((column): column is ColumnType<T> => !('children' in column))
-}
-
-function cellValue<T>(column: ColumnType<T>, record: T): unknown {
-  const dataIndex = column.dataIndex
-  if (dataIndex === undefined || dataIndex === null) return undefined
-  const parts = Array.isArray(dataIndex) ? dataIndex : [dataIndex]
-  return parts.reduce<unknown>((value, part) => {
-    if (value === null || value === undefined) return undefined
-    return (value as Record<string, unknown>)[String(part)]
-  }, record)
-}
-
-function renderCompactCell<T>(column: ColumnType<T>, record: T, index: number): ReactNode {
-  const value = cellValue(column, record)
-  const rendered = column.render ? column.render(value, record, index) : value
-  return rendered === undefined || rendered === null || rendered === '' ? '-' : rendered as ReactNode
-}
-
-export function CompactDataCardList<T>({
+export function AgentClientList<T extends XUIClientView>({
   columns,
   dataSource,
-  rowKey,
+  search,
+  compact,
+  forwardScrollWidth,
 }: {
   columns: ColumnsType<T>
   dataSource: T[]
-  rowKey: (record: T, index: number) => Key
+  search: string
+  compact: boolean
+  forwardScrollWidth?: number
 }) {
-  const visibleColumns = leafColumns(columns)
-  const primaryColumn = visibleColumns[0]
-  const lastColumn = visibleColumns[visibleColumns.length - 1]
-  const lastColumnTitle = lastColumn && typeof lastColumn.title === 'string' ? lastColumn.title : ''
-  const actionColumn = lastColumn && (lastColumn.key === 'actions' || lastColumn.key === 'import' || /操作|导出/.test(lastColumnTitle)) ? lastColumn : undefined
-  const detailColumns = actionColumn ? visibleColumns.slice(1, -1) : visibleColumns.slice(1)
-  if (!primaryColumn) return null
+  const { page, pageSize, onChange } = useListPagination(dataSource.length, search.trim().toLowerCase())
+  const pagination = {
+    ...listPagination,
+    current: page,
+    pageSize,
+    onChange,
+    showTotal: (total: number) => `共 ${total} 个客户端`,
+  }
+  const rowKey = (record: T) => `${record.realm_target_agent_id || ''}-${record.inbound_id}-${record.inbound_tag || ''}-${record.email || record.comment || record.sub_id || ''}`
+
+  if (compact) {
+    if (!dataSource.length) return <Empty description="暂无匹配的客户端" />
+    return (
+      <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+        <CompactDataCardList columns={columns} dataSource={dataSource.slice((page - 1) * pageSize, page * pageSize)} rowKey={rowKey} />
+        <Pagination {...pagination} size="small" total={dataSource.length} style={{ display: 'flex', flexWrap: 'wrap', rowGap: 8 }} />
+      </Space>
+    )
+  }
+
   return (
-    <div className="agent-client-compact-list">
-      {dataSource.map((record, index) => (
-        <article className="agent-client-compact-card" key={rowKey(record, index)}>
-          <header className="agent-client-compact-card-head">
-            <div className="agent-client-compact-card-primary">{renderCompactCell(primaryColumn, record, index)}</div>
-          </header>
-          {detailColumns.map((column, columnIndex) => (
-            <div className="agent-client-compact-card-field" key={`${String(column.key || column.dataIndex || columnIndex)}`}>
-              <span className="agent-client-compact-card-label">{typeof column.title === 'function' ? '详情' : column.title}</span>
-              <div className="agent-client-compact-card-value">{renderCompactCell(column, record, index)}</div>
-            </div>
-          ))}
-          {actionColumn ? <footer className="agent-client-compact-card-actions">{renderCompactCell(actionColumn, record, index)}</footer> : null}
-        </article>
-      ))}
-    </div>
+    <Table
+      className={forwardScrollWidth === undefined ? 'xui-client-table' : 'xui-client-table agent-forward-client-table'}
+      columns={columns}
+      dataSource={dataSource}
+      rowKey={rowKey}
+      pagination={pagination}
+      tableLayout={forwardScrollWidth === undefined ? 'fixed' : undefined}
+      // Measure the x-ui column widths intrinsically to keep the sticky scroll range in sync.
+      scroll={{ x: forwardScrollWidth ?? 'max-content' }}
+    />
   )
 }
 
@@ -120,7 +110,6 @@ export function buildAgentClientTables({
   canManageClients,
   setClientConfigEditor,
 }: AgentClientTableOptions) {
-  const xuiClientActionKey = (record: XUIClientView) => [record.inbound_id, record.inbound_tag || '', record.client_id || record.auth_uuid || record.auth_password || '', record.email || ''].join(':')
   const realmAssignmentDraft = (record: RealmForwardClientView) => ({
     agent_id: selectedAgentId,
     inbound_id: Number(record.realm_listen_port || record.inbound_id || 0),
@@ -133,21 +122,12 @@ export function buildAgentClientTables({
     ].filter(Boolean).join(' - '),
   })
   const publicEntryEnabled = (managedConfig?.entry?.connection || selectedAgent.entry?.connection)?.public_access !== 'none'
-  const renderImportActions = (record: XUIClientView) => {
-    const ixRecord = record.ix_import_url
-      ? { ...record, import_url: record.ix_import_url, shadowrocket_import_url: record.ix_shadowrocket_import_url }
-      : null
-    return <Space wrap size={[6, 6]}>
-      {publicEntryEnabled && <>
-        <Button size="small" disabled={!record.import_url} onClick={() => onCopyImportURL(record)}>{ixRecord ? '复制公网' : '复制'}</Button>
-        <Button size="small" disabled={!record.import_url} onClick={() => onOpenImportURL(record)}>{ixRecord ? '公网 URL' : 'URL / 二维码'}</Button>
-      </>}
-      {ixRecord && <>
-        <Button size="small" onClick={() => onCopyImportURL(ixRecord)}>复制 IX</Button>
-        <Button size="small" onClick={() => onOpenImportURL(ixRecord)}>IX URL</Button>
-      </>}
+  const renderImportActions = (record: XUIClientView) => publicEntryEnabled ? (
+    <Space wrap size={[6, 6]}>
+      <Button size="small" disabled={!record.import_url} onClick={() => onCopyImportURL(record)}>复制</Button>
+      <Button size="small" disabled={!record.import_url} onClick={() => onOpenImportURL(record)}>URL / 二维码</Button>
     </Space>
-  }
+  ) : null
   const nodeColumns: ColumnsType<XUINodeView> = [
     {
       title: '节点',
@@ -263,7 +243,7 @@ export function buildAgentClientTables({
       key: 'status',
       width: 90,
       render: (_, record) => {
-        const accountBasedProxy = isAccountBasedProxyClient(record)
+        const accountBasedProxy = accountBasedClient(record)
         const configuredEnabled = record.config_enabled ?? record.enabled
         const online = isClientOnline(record.last_online, overview?.reported_at)
         return (
@@ -317,7 +297,7 @@ export function buildAgentClientTables({
             <span className="client-summary-label">重置</span>
             <span className="client-summary-chip">{clientTrafficResetSummary(record)}</span>
             <Tooltip title="流量计费倍率"><span className="client-summary-chip">{normalizeClientTrafficMultiplier(billing.traffic_multiplier)} 倍</span></Tooltip>
-            {!restrictedView && canManageConfig && !isAccountBasedProxyClient(record) ? (
+            {!restrictedView && canManageConfig && !accountBasedClient(record) ? (
               <Popconfirm
                 title={`重置「${record.email || '客户端'}」的流量？`}
                 description={<div className="client-traffic-reset-confirm">清空该客户端的已用上传、下载流量；不修改流量上限、到期时间和自动重置周期。若同一客户端关联多个入站，其共享流量会一并重置。此操作无法撤销。</div>}
@@ -535,19 +515,19 @@ export function buildAgentClientTables({
         </Space>
       ),
     },
-    {
+    ...(publicEntryEnabled ? [{
       title: '导出',
       key: 'import',
       width: 250,
-      render: (_, record) => (
+      render: (_: unknown, record: RealmForwardClientView) => (
         <Space wrap size={[6, 6]}>
-          {publicEntryEnabled && <Button size="small" onClick={() => onAuthorizeCustomer(realmAssignmentDraft(record))}>
+          <Button size="small" onClick={() => onAuthorizeCustomer(realmAssignmentDraft(record))}>
             授权给用户
-          </Button>}
+          </Button>
           {renderImportActions(record)}
         </Space>
       ),
-    },
+    }] : []),
     {
       title: 'Realm 来源',
       key: 'route',

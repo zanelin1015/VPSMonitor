@@ -1,5 +1,5 @@
 import { Alert, Button, Card, Spin } from 'antd'
-import { renderCNFlowPanel } from '../../components/DashboardTopologyPanels'
+import { renderCNFlowPanel } from '../../components/CNFlowPanel'
 
 export function TopologyPage({
   panel,

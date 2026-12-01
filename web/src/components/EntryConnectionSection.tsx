@@ -88,7 +88,7 @@ export function EntryConnectionSection({ mode = 'connection', entry, nodes, fall
         </Row>
 
         {(publicEnabled || connection.ix_enabled) && <div className="entry-connection-preview-table">
-          <Title level={5}>导出预览</Title>
+          <Title level={5}>入口预览</Title>
           <Table size="small" pagination={listPagination} dataSource={targets} rowKey={(target) => `${target.type}:${target.id}`} scroll={{ x: 550 }} columns={[
             { title: '节点 / 转发入口', dataIndex: 'name' },
             { title: '监听端口', dataIndex: 'port', width: 100 },

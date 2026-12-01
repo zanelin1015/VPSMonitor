@@ -301,12 +301,6 @@ func normalizeClients(inbounds []inboundRecord, rules []routeRule, defaultOutbou
 			}
 
 			importURL := buildSingleNodeImportURL(inbound, cfg)
-			var ixImportURL string
-			if inbound.view.IXExportEndpoint != nil {
-				ixInbound := inbound
-				ixInbound.view.ExportEndpoint = inbound.view.IXExportEndpoint
-				ixImportURL = buildSingleNodeImportURL(ixInbound, cfg)
-			}
 			clients = append(clients, model.XUIClientView{
 				ExportEndpoint:        inbound.view.ExportEndpoint,
 				IXExportEndpoint:      inbound.view.IXExportEndpoint,
@@ -324,8 +318,6 @@ func normalizeClients(inbounds []inboundRecord, rules []routeRule, defaultOutbou
 				Flow:                  cfg.flow,
 				ImportURL:             importURL,
 				ShadowrocketImportURL: model.ShadowrocketImportURL(importURL, inbound.xrayVersion),
-				IXImportURL:           ixImportURL,
-				IXShadowrocketURL:     model.ShadowrocketImportURL(ixImportURL, inbound.xrayVersion),
 				LimitIP:               cfg.limitIP,
 				TotalGB:               cfg.totalGB,
 				TrafficReset:          cfg.trafficReset,

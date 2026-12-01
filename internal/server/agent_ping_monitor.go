@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -11,11 +12,31 @@ import (
 )
 
 func (a *App) handleAgentPingMonitor(w http.ResponseWriter, r *http.Request, agentID string) {
-	if r.Method != http.MethodGet {
+	if r.Method != http.MethodGet && r.Method != http.MethodPut {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	if _, _, ok := a.requireRootAdmin(w, r); !ok {
+		return
+	}
+	if r.Method == http.MethodPut {
+		var req struct {
+			Enabled *bool `json:"enabled"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Enabled == nil {
+			writeError(w, http.StatusBadRequest, "请选择是否开启网络监控")
+			return
+		}
+		found, err := a.store.SetAgentPingMonitorEnabled(agentID, *req.Enabled)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "保存网络监控设置失败")
+			return
+		}
+		if !found {
+			writeError(w, http.StatusNotFound, "Client 不存在")
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"enabled": *req.Enabled})
 		return
 	}
 	cfg, found, err := a.store.GetAgentConfig(agentID)
@@ -60,18 +81,22 @@ func (a *App) handleAgentPingMonitor(w http.ResponseWriter, r *http.Request, age
 		return
 	}
 	snapshot, _ := a.store.GetLatest(agentID)
-	skipPing := cfg.SkipsPublicNetworkChecks()
+	enabled, err := a.store.AgentPingMonitorEnabled(agentID, cfg.DefaultPingMonitorEnabled())
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "读取网络监控设置失败")
+		return
+	}
 	target := ""
-	if !skipPing {
+	if enabled {
 		target = a.agentPingMonitorIP(snapshot.Summary)
 	}
 	writeJSON(w, http.StatusOK, struct {
 		Target  string                  `json:"target"`
-		IXRelay bool                    `json:"ix_relay"`
+		Enabled bool                    `json:"enabled"`
 		From    time.Time               `json:"from"`
 		To      time.Time               `json:"to"`
 		Samples []model.AgentPingSample `json:"samples"`
-	}{target, skipPing, start, end, samples})
+	}{target, enabled, start, end, samples})
 }
 
 func (a *App) agentPingMonitorIP(summary model.VPSSummary) string {

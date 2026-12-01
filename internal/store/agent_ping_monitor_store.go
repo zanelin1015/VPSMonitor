@@ -3,11 +3,34 @@ package store
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
 	"bridge-core/internal/model"
 )
+
+func (s *SQLiteStore) AgentPingMonitorEnabled(agentID string, defaultEnabled bool) (bool, error) {
+	var enabled bool
+	err := s.db.QueryRow(`SELECT enabled FROM agent_ping_monitor_settings WHERE agent_id = ?`, agentID).Scan(&enabled)
+	if errors.Is(err, sql.ErrNoRows) {
+		return defaultEnabled, nil
+	}
+	return enabled, err
+}
+
+func (s *SQLiteStore) SetAgentPingMonitorEnabled(agentID string, enabled bool) (bool, error) {
+	result, err := s.db.Exec(`
+		INSERT INTO agent_ping_monitor_settings (agent_id, enabled)
+		SELECT agent_id, ? FROM agents WHERE agent_id = ?
+		ON CONFLICT(agent_id) DO UPDATE SET enabled = excluded.enabled
+	`, enabled, agentID)
+	if err != nil {
+		return false, err
+	}
+	count, err := result.RowsAffected()
+	return count > 0, err
+}
 
 func saveAgentPingSamples(tx *sql.Tx, agentID string, samples []model.AgentPingSample) error {
 	for _, sample := range samples {
