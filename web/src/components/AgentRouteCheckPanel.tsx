@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Alert, Card, Space, Table, Tag, Typography } from 'antd'
+import { Alert, Button, Card, Space, Table, Tag, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { fetchJSON } from '../lib/api'
 import { formatDateTime } from '../lib/appHelpersFormatting'
@@ -15,21 +15,53 @@ interface NetworkPath extends AgentRoutePathSummary {
   error?: string
 }
 
+interface RouteRetryResult {
+  checked: number
+  failures?: Array<Pick<NetworkPath, 'carrier' | 'direction'> & { reason: string; kept_previous_line?: boolean }>
+}
+
 interface NetworkTestView {
   target: string
+  can_retry: boolean
+  retrying: boolean
+  retry_blocked?: string
   run?: {
     target: string
     started_at: string
     completed_at?: string
     issues?: string[]
     results?: NetworkPath[]
+    last_retry?: RouteRetryResult
   }
+}
+
+function RouteRetrySummary({ result }: { result: RouteRetryResult }) {
+  const failures = result.failures || []
+  if (!result.checked) return <Alert type="warning" showIcon message="最近一次重试未取得检测结果" />
+  if (!failures.length) return <Alert type="success" showIcon message={`最近一次重试的 ${result.checked} 项全部通过`} />
+  return <Alert
+    type="warning"
+    showIcon
+    message={`最近一次重试有 ${failures.length} 项未通过`}
+    description={<ul style={{ margin: 0, paddingInlineStart: '1.5em' }}>
+      {failures.map(failure => (
+        <li key={`${failure.carrier}-${failure.direction}`}>
+          <strong>{carrierNames[failure.carrier]}{routeDirections[failure.direction]?.name}</strong>
+          {' · '}{failure.reason}
+          {failure.kept_previous_line ? <Typography.Text type="secondary">（已保留此前识别的线路）</Typography.Text> : null}
+        </li>
+      ))}
+    </ul>}
+  />
 }
 
 export function AgentRouteCheckPanel({ agentID, active }: { agentID: string; active: boolean }) {
   const endpoint = `/api/v1/agents/${encodeURIComponent(agentID)}/network-tests/route`
   const [view, setView] = useState<NetworkTestView>()
   const [error, setError] = useState('')
+  const [retryError, setRetryError] = useState('')
+  const [retrySubmitting, setRetrySubmitting] = useState(false)
+  const [refresh, setRefresh] = useState(0)
   const running = !!view?.run && !view.run.completed_at
 
   useEffect(() => {
@@ -42,7 +74,7 @@ export function AgentRouteCheckPanel({ agentID, active }: { agentID: string; act
         if (controller.signal.aborted) return
         setView(result)
         setError('')
-        if (!result.run?.completed_at) timer = setTimeout(load, result.run ? 3000 : 20000)
+        if (result.retrying || !result.run?.completed_at) timer = setTimeout(load, result.run ? 3000 : 20000)
       } catch (error) {
         if (controller.signal.aborted) return
         setError(error instanceof Error ? error.message : '读取测试结果失败')
@@ -54,7 +86,21 @@ export function AgentRouteCheckPanel({ agentID, active }: { agentID: string; act
       controller.abort()
       clearTimeout(timer)
     }
-  }, [endpoint, active])
+  }, [endpoint, active, refresh])
+
+  async function retryFailedPaths() {
+    if (!view?.can_retry || retrySubmitting) return
+    setRetrySubmitting(true)
+    setRetryError('')
+    try {
+      setView(await fetchJSON<NetworkTestView>(endpoint, { method: 'POST' }))
+    } catch (error) {
+      setRetryError(error instanceof Error ? error.message : '发起线路重试失败')
+    } finally {
+      setRetrySubmitting(false)
+      setRefresh(current => current + 1)
+    }
+  }
 
   const columns: ColumnsType<NetworkPath> = [
     { title: '运营商', key: 'carrier', width: 82, render: (_, row) => carrierNames[row.carrier] },
@@ -80,17 +126,23 @@ export function AgentRouteCheckPanel({ agentID, active }: { agentID: string; act
   ]
 
   const target = view?.run?.target || view?.target
+  const retrying = retrySubmitting || !!view?.retrying
   return (
-    <Card size="small" title="线路识别结果">
+    <Card size="small" title="线路识别结果" extra={view?.can_retry || retrying ? (
+      <Button size="small" loading={retrying} onClick={() => void retryFailedPaths()}>重试失败项</Button>
+    ) : null}>
       <Space direction="vertical" size="middle" style={{ width: '100%' }}>
         {target ? <Typography.Text>检测入口 <Typography.Text code>{target}</Typography.Text></Typography.Text> : null}
-        {error ? <Alert type="error" showIcon message={error} /> : null}
+        {retryError || error ? <Alert type="error" showIcon message={retryError || error} /> : null}
+        {view?.retry_blocked ? <Typography.Text type="secondary">{view.retry_blocked}</Typography.Text> : null}
         {view && !view.run ? <Typography.Text type="secondary">暂无自动首检记录</Typography.Text> : null}
         {running ? <Typography.Text type="secondary">Server 正在进行线路首检</Typography.Text> : null}
+        {view?.retrying ? <Typography.Text type="secondary">正在重试失败或未识别的线路</Typography.Text> : null}
         {view?.run?.completed_at ? (
           <>
-            <Typography.Text type="secondary">首检完成于 {formatDateTime(view.run.completed_at)}</Typography.Text>
-            {view.run.issues?.length ? <Alert type="warning" showIcon message={view.run.issues.join('；')} /> : null}
+            <Typography.Text type="secondary">最近检测完成于 {formatDateTime(view.run.completed_at)}</Typography.Text>
+            {view.run.last_retry ? <RouteRetrySummary result={view.run.last_retry} />
+              : view.run.issues?.length ? <Alert type="warning" showIcon message={view.run.issues.join('；')} /> : null}
             {view.run.results?.length ? <Table<NetworkPath>
               size="small"
               columns={columns}

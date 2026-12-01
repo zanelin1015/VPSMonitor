@@ -3,13 +3,27 @@ package model
 import "time"
 
 type AgentNetworkTest struct {
-	Target        string                 `json:"target"`
-	StartedAt     time.Time              `json:"started_at"`
-	CompletedAt   *time.Time             `json:"completed_at,omitempty"`
-	IncludeReturn bool                   `json:"include_return"`
-	Results       []AgentNetworkTestPath `json:"results,omitempty"`
-	Outcome       string                 `json:"outcome,omitempty"`
-	Issues        []string               `json:"issues,omitempty"`
+	Target         string                 `json:"target"`
+	StartedAt      time.Time              `json:"started_at"`
+	CompletedAt    *time.Time             `json:"completed_at,omitempty"`
+	RetryStartedAt *time.Time             `json:"retry_started_at,omitempty"`
+	IncludeReturn  bool                   `json:"include_return"`
+	Results        []AgentNetworkTestPath `json:"results,omitempty"`
+	Outcome        string                 `json:"outcome,omitempty"`
+	Issues         []string               `json:"issues,omitempty"`
+	LastRetry      *AgentNetworkRetry     `json:"last_retry,omitempty"`
+}
+
+type AgentNetworkRetry struct {
+	Checked  int                        `json:"checked"`
+	Failures []AgentNetworkRetryFailure `json:"failures,omitempty"`
+}
+
+type AgentNetworkRetryFailure struct {
+	Carrier          string `json:"carrier"`
+	Direction        string `json:"direction"`
+	Reason           string `json:"reason"`
+	KeptPreviousLine bool   `json:"kept_previous_line,omitempty"`
 }
 
 type AgentNetworkTestPath struct {

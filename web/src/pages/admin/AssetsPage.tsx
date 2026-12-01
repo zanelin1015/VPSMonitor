@@ -27,7 +27,7 @@ import { listPagination } from '../../lib/pagination'
 import { agentHealthCategory, agentHealthFilterLabel, type AgentHealthCategory } from '../../lib/agentHealth'
 import { agentCountryCode, calculateRenewalStatus, formatAgentLocation, formatLocalDate } from '../../lib/appHelpers'
 import { normalizeCurrencyCode } from '../../lib/currency'
-import { classificationCountryCodes, classificationCountryLabel, purposeGroups, purposeLabels } from '../../lib/agentClassification'
+import { classificationCountryCodes, classificationCountryLabel, purposeGroups, purposeLabels, showsAgentRouteTypes } from '../../lib/agentClassification'
 import {
   calculateDiskPercent,
   calculateMemoryPercent,
@@ -100,7 +100,8 @@ function AgentTags({ agent, showPurposes }: { agent: DashboardAgentView; showPur
   const lines = new Set([...(classification?.network_lines || []), ...(agent.route_paths || []).flatMap(path => path.lines || [])])
   const tags = agent.tags?.filter(tag => !lines.has(tag)) || []
   const hasPurposes = showPurposes && Boolean(classification?.purposes?.length)
-  if (!hasPurposes && !tags.length && !lines.size && !agent.route_paths?.length) {
+  const hasRouteTags = showsAgentRouteTypes(agent) && Boolean(lines.size || agent.route_paths?.length)
+  if (!hasPurposes && !tags.length && !hasRouteTags) {
     return <Typography.Text type="secondary">—</Typography.Text>
   }
   return <>
@@ -314,7 +315,7 @@ export function AssetsPage(props: AssetsPageProps) {
       title: '标签',
       dataIndex: 'tags',
       key: 'tags',
-      width: props.agents.some(agent => agent.route_paths?.length) ? 360 : 160,
+      width: props.agents.some(agent => agent.route_paths?.length && showsAgentRouteTypes(agent)) ? 360 : 160,
       render: (_, agent) => <AgentTags agent={agent} showPurposes={filterClassification} />,
     },
     ...(!props.restrictedView

@@ -12,6 +12,7 @@ import { listPagination } from '../lib/pagination';
 import { AgentCertificatesPanel } from './AgentCertificatesPanel';
 import { AgentRouteCheckPanel } from './AgentRouteCheckPanel';
 import { AgentRouteTags } from './AgentRouteTags';
+import { showsAgentRouteTypes } from '../lib/agentClassification';
 import { AgentPingMonitorPanel } from './AgentPingMonitorPanel';
 import { AgentTrafficMonitorPanel } from './AgentTrafficMonitorPanel';
 import { AdminHelpHint } from './AdminHelpHint';
@@ -725,7 +726,7 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
       label: '网络监控',
       children: <Space key={selectedAgentId} direction="vertical" size="middle" style={{ width: '100%' }}>
         <AgentPingMonitorPanel agentID={selectedAgentId} active={activeTabKey === 'ping-monitor'} />
-        <AgentRouteCheckPanel agentID={selectedAgentId} active={activeTabKey === 'ping-monitor'} />
+        {showsAgentRouteTypes(selectedAgent) ? <AgentRouteCheckPanel agentID={selectedAgentId} active={activeTabKey === 'ping-monitor'} /> : null}
       </Space>,
     }] : []),
     ...xuiTabs,

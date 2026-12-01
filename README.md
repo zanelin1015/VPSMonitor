@@ -300,7 +300,7 @@ Realm 和 HAProxy 的规则由 Server 下发，Client 负责加载并上报运�
 
 Client 上报心跳后，Server 仅对有公网入口、尚无线路记录且从未检测的「Xray 线路机」自动检测一次国内三网去程与回程。「国内入口」、IX 中转和仅 IX Client 即使同时标为 Xray 线路机也会跳过。符合检测条件的机型若已有检测记录，使用保存的跳点重新识别。已识别的类型写入 Client 分类，并显示为 Client 标签。未识别和失败写入 Server 日志并通知已启用的管理 Telegram 机器人，首检状态会持久化。
 
-Client 列表和详情按去程、回程展示各运营商的线路识别结果。仅有旧合并标签时显示「方向未知」。在「网络监控」可查看逐跳结果、延迟、丢包和检测状态。去程用 Globalping 测公网入口，目标和结果可公开访问。回程由该 Client 发起，默认用 NextTrace 的上海电信、上海联通、广州移动 IPv4 测试端点。可在 Server 的 `network_test_return_targets` 用 `telecom`、`unicom`、`mobile` 指定自有测试域名或公网 IPv4。Linux 回程使用 `mtr` 或 `traceroute`，Windows 使用 `tracert`。
+Client 列表和详情按去程、回程展示 Xray 线路机的运营商线路结果，国内入口、IX 中转和落地机隐藏该展示。仅有旧合并标签时显示「方向未知」。在「网络监控」可查看逐跳结果、延迟、丢包和检测状态。总管理员可在「线路识别结果」点击「重试失败项」，仅重测该 Client 失败或未识别的运营商和方向。最近一次重试的失败原因会按运营商和方向逐条列出。去程用 Globalping 测公网入口，目标和结果可公开访问。回程由该 Client 发起，默认用 NextTrace 的上海电信、上海联通、广州移动 IPv4 测试端点。可在 Server 的 `network_test_return_targets` 用 `telecom`、`unicom`、`mobile` 指定自有测试域名或公网 IPv4。Linux 回程使用 `mtr` 或 `traceroute`，Windows 使用 `tracert`。
 
 「网络监控」展示自动采集的三网去程 Ping 历史，包括平均延迟和丢包率。IX 中转和仅 IX Client 跳过公网 Ping 采集。
 

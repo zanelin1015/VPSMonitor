@@ -72,10 +72,13 @@ type globalpingNetworkResult struct {
 	} `json:"result"`
 }
 
-func RunGlobalping(ctx context.Context, client *http.Client, kind, host string) []model.AgentNetworkTestPath {
+func RunGlobalping(ctx context.Context, client *http.Client, kind, host string, carriers ...Carrier) []model.AgentNetworkTestPath {
 	ctx, cancel := context.WithTimeout(ctx, 52*time.Second)
 	defer cancel()
-	rows := Rows("forward")
+	if len(carriers) == 0 {
+		carriers = Carriers
+	}
+	rows := Rows("forward", carriers...)
 	ip, err := ResolveIP(ctx, host, "")
 	if err != nil {
 		return RowsError(rows, err.Error())
@@ -97,7 +100,7 @@ func RunGlobalping(ctx context.Context, client *http.Client, kind, host string) 
 		}
 	}
 	var selected []Selection
-	for i, carrier := range Carriers {
+	for i, carrier := range carriers {
 		source := selectNetworkTestProbe(available, carrier)
 		if source.ASN == 0 {
 			rows[i].Error = "当前没有可用的运营商探针"

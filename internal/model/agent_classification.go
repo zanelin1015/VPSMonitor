@@ -23,6 +23,10 @@ type AgentClassification struct {
 }
 
 func (cfg ManagedAgentConfig) NeedsRouteCheck() bool {
+	return cfg.supportsRouteCheck() && !cfg.hasRecordedNetworkLines()
+}
+
+func (cfg ManagedAgentConfig) supportsRouteCheck() bool {
 	classification := cfg.Entry.Classification
 	if classification == nil || !slices.Contains(classification.Purposes, AgentPurposeXrayLine) ||
 		slices.Contains(classification.Purposes, AgentPurposeDomesticEntry) {
@@ -32,7 +36,23 @@ func (cfg ManagedAgentConfig) NeedsRouteCheck() bool {
 		return strings.TrimSpace(tag) == "国内入口"
 	})
 	return !hasDomesticEntryTag && cfg.Entry.Connection.PublicAccess != "none" &&
-		!cfg.SkipsPublicNetworkChecks() && !cfg.hasRecordedNetworkLines()
+		!cfg.SkipsPublicNetworkChecks()
+}
+
+func (cfg ManagedAgentConfig) AllowsRouteRetry() bool {
+	if !cfg.supportsRouteCheck() {
+		return false
+	}
+	return !slices.ContainsFunc(cfg.Entry.Classification.Purposes, func(purpose string) bool {
+		return purpose == "residential_exit" || purpose == "datacenter_exit"
+	}) && !slices.ContainsFunc(cfg.Tags, func(tag string) bool {
+		switch strings.TrimSpace(tag) {
+		case "家宽", "家宽落地", "机房落地":
+			return true
+		default:
+			return false
+		}
+	})
 }
 
 func (cfg ManagedAgentConfig) hasRecordedNetworkLines() bool {

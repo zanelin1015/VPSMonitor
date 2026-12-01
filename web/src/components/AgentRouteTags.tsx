@@ -1,4 +1,5 @@
 import { Tag, Typography } from 'antd'
+import { showsAgentRouteTypes } from '../lib/agentClassification'
 import { carrierNames, routeDirections, routePathStatusLabels, type AgentRoutePathSummary, type NetworkCarrier } from '../lib/networkProbe'
 import type { DashboardAgentView } from '../types'
 
@@ -6,6 +7,7 @@ const carriers = Object.keys(carrierNames) as NetworkCarrier[]
 const directions = ['forward', 'return'] as const
 
 export function AgentRouteTags({ agent }: { agent: DashboardAgentView }) {
+  if (!showsAgentRouteTypes(agent)) return null
   const paths = agent.route_paths || []
   const legacyLines = agent.entry?.classification?.network_lines || []
   if (!paths.length) {

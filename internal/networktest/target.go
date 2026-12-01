@@ -87,9 +87,12 @@ func ResolveIP(ctx context.Context, target, family string) (netip.Addr, error) {
 	return netip.Addr{}, fmt.Errorf("没有解析到有效的公网 IP")
 }
 
-func Rows(direction string) []model.AgentNetworkTestPath {
-	rows := make([]model.AgentNetworkTestPath, len(Carriers))
-	for i, carrier := range Carriers {
+func Rows(direction string, carriers ...Carrier) []model.AgentNetworkTestPath {
+	if len(carriers) == 0 {
+		carriers = Carriers
+	}
+	rows := make([]model.AgentNetworkTestPath, len(carriers))
+	for i, carrier := range carriers {
 		rows[i] = model.AgentNetworkTestPath{Carrier: carrier.Name, Direction: direction}
 	}
 	return rows

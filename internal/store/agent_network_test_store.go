@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"bridge-core/internal/model"
@@ -23,6 +24,30 @@ func (s *SQLiteStore) GetAgentNetworkTest(agentID, kind string) (*model.AgentNet
 		return nil, err
 	}
 	return &result, nil
+}
+
+func (s *SQLiteStore) ClaimAgentRouteRetry(agentID string, previous model.AgentNetworkTest, startedAt time.Time) (bool, error) {
+	if previous.CompletedAt == nil {
+		return false, nil
+	}
+	previousRetry := ""
+	if previous.RetryStartedAt != nil {
+		previousRetry = previous.RetryStartedAt.Format(time.RFC3339Nano)
+	}
+	write, err := s.db.Exec(`
+		UPDATE agent_network_tests
+		SET result_json = json_set(result_json, '$.retry_started_at', ?)
+		WHERE agent_id = ? AND kind = 'route'
+		AND json_extract(result_json, '$.started_at') = ?
+		AND json_extract(result_json, '$.completed_at') = ?
+		AND COALESCE(json_extract(result_json, '$.retry_started_at'), '') = ?
+	`, startedAt.Format(time.RFC3339Nano), agentID, previous.StartedAt.Format(time.RFC3339Nano),
+		previous.CompletedAt.Format(time.RFC3339Nano), previousRetry)
+	if err != nil {
+		return false, err
+	}
+	count, err := write.RowsAffected()
+	return count == 1, err
 }
 
 func (s *SQLiteStore) ListCompletedAgentRouteChecks() (map[string]model.AgentNetworkTest, error) {
@@ -66,8 +91,14 @@ func (s *SQLiteStore) ClaimAgentRouteCheck(agentID string, result model.AgentNet
 }
 
 // FinishAgentRouteCheck saves the attempt and reports whether the Client still
-// qualifies for automatic classification and notifications.
+// qualifies for classification and notifications.
 func (s *SQLiteStore) FinishAgentRouteCheck(agentID string, result model.AgentNetworkTest, lines []string) (bool, error) {
+	var retryStartedAt any
+	isRetry := result.RetryStartedAt != nil
+	if isRetry {
+		retryStartedAt = result.RetryStartedAt.Format(time.RFC3339Nano)
+		result.RetryStartedAt = nil
+	}
 	raw, err := json.Marshal(result)
 	if err != nil {
 		return false, err
@@ -81,8 +112,11 @@ func (s *SQLiteStore) FinishAgentRouteCheck(agentID string, result model.AgentNe
 		UPDATE agent_network_tests SET result_json = ?
 		WHERE agent_id = ? AND kind = 'route'
 		AND json_extract(result_json, '$.started_at') = json_extract(?, '$.started_at')
-		AND COALESCE(json_extract(result_json, '$.outcome'), '') = ''
-	`, string(raw), agentID, string(raw))
+		AND CASE WHEN ? IS NULL THEN
+			json_extract(result_json, '$.retry_started_at') IS NULL
+			AND COALESCE(json_extract(result_json, '$.outcome'), '') = ''
+		ELSE json_extract(result_json, '$.retry_started_at') = ? END
+	`, string(raw), agentID, string(raw), retryStartedAt, retryStartedAt)
 	if err != nil {
 		return false, err
 	}
@@ -93,8 +127,8 @@ func (s *SQLiteStore) FinishAgentRouteCheck(agentID string, result model.AgentNe
 	if err != nil {
 		return false, err
 	}
-	reportResult := found && record.Config.NeedsRouteCheck()
-	if reportResult && len(lines) > 0 {
+	reportResult := found && ((!isRetry && record.Config.NeedsRouteCheck()) || (isRetry && record.Config.AllowsRouteRetry()))
+	if reportResult && len(lines) > 0 && !slices.Equal(record.Config.Entry.Classification.NetworkLines, lines) {
 		before := record.Config
 		classification := *before.Entry.Classification
 		classification.NetworkLines = lines
@@ -105,7 +139,11 @@ func (s *SQLiteStore) FinishAgentRouteCheck(agentID string, result model.AgentNe
 		`, mustJSON(classification), time.Now().UTC().Format(time.RFC3339Nano), agentID); err != nil {
 			return false, err
 		}
-		if err := insertReplacementConfigAuditTx(tx, agentID, "system:route-check", before, record.Config); err != nil {
+		auditActor := "system:route-check"
+		if isRetry {
+			auditActor = "system:route-retry"
+		}
+		if err := insertReplacementConfigAuditTx(tx, agentID, auditActor, before, record.Config); err != nil {
 			return false, err
 		}
 	}

@@ -109,21 +109,38 @@ func TestAgentHeartbeatChecksRouteOnceAndStoresBothDirections(t *testing.T) {
 			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 				return nil, err
 			}
-			if r.Method != http.MethodPost || request.Target != "1.1.1.1" || len(request.Locations) != 3 || request.Locations[1].ASN != 4837 || request.Locations[1].Limit != 1 {
+			if r.Method != http.MethodPost || request.Target != "1.1.1.1" {
 				return nil, fmt.Errorf("unexpected provider request: %+v", request)
 			}
 			if _, ok := request.Options["ipVersion"]; ok {
 				return nil, fmt.Errorf("Globalping rejects ipVersion for literal IP targets")
 			}
 			postedTypes <- request.Type
-			body = fmt.Sprintf(`{"id":%q}`, request.Type)
+			switch {
+			case len(request.Locations) == 3 && request.Locations[1].ASN == 4837 && request.Locations[1].Limit == 1:
+				body = fmt.Sprintf(`{"id":%q}`, request.Type)
+			case len(request.Locations) == 2 && request.Locations[0].ASN == 4134 && request.Locations[1].ASN == 56040:
+				body = `{"id":"mtr-retry"}`
+			default:
+				return nil, fmt.Errorf("unexpected selected carriers: %+v", request.Locations)
+			}
 		case "/v1/measurements/mtr":
 			body = `{"status":"finished","results":[{"probe":{"country":"CN","city":"Wuhan","asn":4837},"result":{"status":"finished","resolvedAddress":"1.1.1.1","hops":[{"resolvedAddress":"218.105.2.197","asn":[9929]},{"resolvedAddress":"162.219.85.6"},{"resolvedAddress":"1.1.1.1","stats":{"total":3,"rcv":3,"avg":158}}]}}]}`
+		case "/v1/measurements/mtr-retry":
+			body = `{"status":"finished","results":[
+			  {"probe":{"country":"CN","city":"Shanghai","asn":4134},"result":{"status":"finished","resolvedAddress":"1.1.1.1","hops":[{"resolvedAddress":"59.43.189.37","asn":[4809]},{"resolvedAddress":"1.1.1.1","stats":{"total":3,"rcv":3,"avg":150}}]}},
+			  {"probe":{"country":"CN","city":"Guangzhou","asn":56040},"result":{"status":"finished","resolvedAddress":"1.1.1.1","hops":[{"resolvedAddress":"223.120.2.1","asn":[58807]},{"resolvedAddress":"1.1.1.1","stats":{"total":3,"rcv":3,"avg":160}}]}}]}`
 		case "/data/network-info/data.json":
-			if r.URL.Query().Get("resource") != "61.164.6.189" {
+			switch r.URL.Query().Get("resource") {
+			case "61.164.6.189":
+				body = `{"data":{"asns":["4809"]}}`
+			case "218.105.2.197":
+				body = `{"data":{"asns":["9929"]}}`
+			case "223.120.2.1":
+				body = `{"data":{"asns":["58807"]}}`
+			default:
 				return nil, fmt.Errorf("unexpected IP enrichment: %s", r.URL.RawQuery)
 			}
-			body = `{"data":{"asns":["4809"]}}`
 		default:
 			return nil, fmt.Errorf("unexpected provider endpoint %s", r.URL)
 		}
@@ -164,7 +181,8 @@ func TestAgentHeartbeatChecksRouteOnceAndStoresBothDirections(t *testing.T) {
 			t.Fatalf("heartbeat %d: %s", rec.Code, rec.Body.String())
 		}
 	}
-	request(http.MethodPost, "route", http.StatusMethodNotAllowed)
+	request(http.MethodPost, "route", http.StatusConflict)
+	request(http.MethodPut, "route", http.StatusMethodNotAllowed)
 	purposes := []string{model.AgentPurposeDomesticEntry}
 	if err := db.UpdateAgentClassifications([]string{agentID}, model.AgentClassificationPatch{Purposes: &purposes}, "admin"); err != nil {
 		t.Fatal(err)
@@ -257,8 +275,86 @@ func TestAgentHeartbeatChecksRouteOnceAndStoresBothDirections(t *testing.T) {
 	if len(postedTypes) != 0 || len(notifications) != 0 {
 		t.Fatal("repeated a saved route check or notification")
 	}
+	if !request(http.MethodGet, "route", http.StatusOK).CanRetry {
+		t.Fatal("partial check should allow manual retry")
+	}
+	pending := request(http.MethodPost, "route", http.StatusAccepted)
+	if !pending.Retrying || pending.CanRetry || pending.Run.CompletedAt == nil || len(pending.Run.Results) != 6 {
+		t.Fatalf("retry should keep the previous results visible: %+v", pending)
+	}
+	request(http.MethodPost, "route", http.StatusConflict)
+	wait(func() bool {
+		actions, err := db.ListXUIActions(agentID, 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(actions) < 2 {
+			return false
+		}
+		action := actions[0]
+		command := action.Payload["command"].(string)
+		if len(actions) != 2 || action.CreatedByAccountID != admin.ID ||
+			strings.Contains(command, "VPSMONITOR_NETWORK_TEST telecom") ||
+			!strings.Contains(command, "VPSMONITOR_NETWORK_TEST unicom mtr") ||
+			!strings.Contains(command, "VPSMONITOR_NETWORK_TEST mobile mtr") {
+			t.Fatalf("unexpected manual return action: %+v", action)
+		}
+		_, err = db.CompleteXUIAction(agentID, action.ID, model.XUIActionResultRequest{
+			Status: model.XUIActionStatusSucceeded,
+			Result: map[string]any{
+				"stdout": "VPSMONITOR_NETWORK_TEST unicom mtr\n" +
+					`{"report":{"hubs":[{"host":"218.105.2.197"},{"host":"9.9.9.9"}]}}` +
+					"\nVPSMONITOR_NETWORK_TEST mobile mtr\n" +
+					`{"report":{"hubs":[{"host":"223.120.2.1"},{"host":"8.8.4.4"}]}}`,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return true
+	})
+	wait(func() bool { return len(app.routeCheckSlots) == 0 })
+	retried := request(http.MethodGet, "route", http.StatusOK)
+	if retried.Retrying || retried.CanRetry || retried.Run.Outcome != "recognized" || !retried.Run.CompletedAt.After(*route.CompletedAt) ||
+		retried.Run.LastRetry == nil || retried.Run.LastRetry.Checked != 4 || len(retried.Run.LastRetry.Failures) != 0 ||
+		!slices.Equal(retried.Run.Results[1].Lines, []string{"9929/10099"}) ||
+		retried.Run.Results[3].Stats == nil || retried.Run.Results[3].Stats.Loss != 20 ||
+		!slices.Equal(retried.Run.Results[5].Lines, []string{"CMIN2"}) {
+		t.Fatalf("unexpected result after retry: %+v, paths: %+v", retried.Run, retried.Run.Results)
+	}
+	if len(postedTypes) != 1 || <-postedTypes != "mtr" {
+		t.Fatal("manual retry should send one forward measurement")
+	}
+	request(http.MethodPost, "route", http.StatusConflict)
 	request(http.MethodPost, "ping", http.StatusNotFound)
 	request(http.MethodGet, "ping", http.StatusNotFound)
+}
+
+func TestRouteRetryKeepsActualFailureReasons(t *testing.T) {
+	old := []model.AgentNetworkTestPath{
+		{Carrier: "telecom", Direction: "forward", RouteType: "optimized", Lines: []string{"CN2"}, Stats: &model.AgentNetworkStats{Loss: 100}},
+		{Carrier: "unicom", Direction: "return", RouteType: "optimized", Lines: []string{"9929"}},
+	}
+	retried := []model.AgentNetworkTestPath{
+		{Carrier: "telecom", Direction: "forward", Error: "当前没有可用的运营商探针"},
+		{Carrier: "mobile", Direction: "return", Error: "回程测试超时，请检查 Client 是否在线"},
+		{Carrier: "unicom", Direction: "forward", RouteType: "unknown"},
+		{Carrier: "mobile", Direction: "forward", Stats: &model.AgentNetworkStats{Loss: 100}},
+	}
+	paths, attempt := mergeRetriedRoutePaths(old, retried)
+	want := []model.AgentNetworkRetryFailure{
+		{Carrier: "telecom", Direction: "forward", Reason: "当前没有可用的运营商探针", KeptPreviousLine: true},
+		{Carrier: "mobile", Direction: "return", Reason: "回程测试超时，请检查 Client 是否在线"},
+		{Carrier: "unicom", Direction: "forward", Reason: "未识别线路类型"},
+		{Carrier: "mobile", Direction: "forward", Reason: "目标未响应"},
+	}
+	if attempt.Checked != 4 || !slices.Equal(attempt.Failures, want) {
+		t.Fatalf("unexpected retry issues: %+v", attempt)
+	}
+	if !slices.Equal(paths[0].Lines, []string{"CN2"}) || paths[0].Error != want[0].Reason ||
+		!slices.Equal(paths[1].Lines, []string{"9929"}) || paths[1].Error != "" {
+		t.Fatalf("retry should preserve recognized paths: %+v", paths)
+	}
 }
 
 func TestDashboardRoutePathsReadLegacyTraces(t *testing.T) {

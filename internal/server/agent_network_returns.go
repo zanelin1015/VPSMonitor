@@ -16,14 +16,14 @@ import (
 
 const networkTestOutputMarker = "VPSMONITOR_NETWORK_TEST "
 
-func (a *App) runAgentNetworkReturn(ctx context.Context, agentID string, actor model.XUIActionActor, osName string) []model.AgentNetworkTestPath {
-	rows := networktest.Rows("return")
+func (a *App) runAgentNetworkReturn(ctx context.Context, agentID string, actor model.XUIActionActor, osName string, carriers []networktest.Carrier) []model.AgentNetworkTestPath {
+	rows := networktest.Rows("return", carriers...)
 	if osName == "" {
 		return networktest.RowsError(rows, "Client 尚未上报系统信息")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 101*time.Second)
 	defer cancel()
-	for i, carrier := range networktest.Carriers {
+	for i, carrier := range carriers {
 		target := a.config.NetworkTestReturnTargets[carrier.Name]
 		if target == "" {
 			target = carrier.ReturnTarget

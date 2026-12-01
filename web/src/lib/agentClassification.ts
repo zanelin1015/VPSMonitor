@@ -1,5 +1,6 @@
 import type { DashboardAgentView } from '../types'
 import { agentCountryCode } from './appHelpersAgent'
+import { clientEntryVisibility } from './entryConnection'
 
 export const purposeGroups = [
   { label: '线路机', options: [
@@ -16,6 +17,15 @@ export const purposeGroups = [
 
 export const purposeLabels = Object.fromEntries(purposeGroups.flatMap(group => group.options.map(option => [option.value, option.label])))
 export const routeTypeLabels = { iepl: 'IEPL 专线', optimized: '优化线路', standard: '普通线路' }
+
+export function showsAgentRouteTypes({ entry, tags = [] }: Pick<DashboardAgentView, 'entry' | 'tags'>) {
+  const purposes = entry?.classification?.purposes || []
+  return purposes.includes('xray_line') &&
+    !purposes.some(purpose => ['domestic_entry', 'residential_exit', 'datacenter_exit'].includes(purpose)) &&
+    !tags.some(tag => ['国内入口', '家宽', '家宽落地', '机房落地'].includes(tag.trim())) &&
+    entry?.connection?.public_access !== 'none' &&
+    !clientEntryVisibility(entry, tags).isIXClient
+}
 
 const displayRegions = new Intl.DisplayNames(['zh-CN'], { type: 'region' })
 

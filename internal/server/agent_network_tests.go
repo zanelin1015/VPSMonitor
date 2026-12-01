@@ -17,16 +17,19 @@ import (
 const agentRouteCheckTimeout = 115 * time.Second
 
 type networkTestView struct {
-	Target string                  `json:"target"`
-	Run    *model.AgentNetworkTest `json:"run,omitempty"`
+	Target       string                  `json:"target"`
+	Run          *model.AgentNetworkTest `json:"run,omitempty"`
+	CanRetry     bool                    `json:"can_retry"`
+	Retrying     bool                    `json:"retrying"`
+	RetryBlocked string                  `json:"retry_blocked,omitempty"`
 }
 
 func (a *App) handleAgentNetworkTest(w http.ResponseWriter, r *http.Request, agentID string) {
-	_, _, ok := a.requireRootAdmin(w, r)
+	user, _, ok := a.requireRootAdmin(w, r)
 	if !ok {
 		return
 	}
-	if r.Method != http.MethodGet {
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
 		writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
@@ -48,7 +51,27 @@ func (a *App) handleAgentNetworkTest(w http.ResponseWriter, r *http.Request, age
 	if run != nil {
 		prepareSavedRoutePaths(run)
 	}
-	writeJSON(w, http.StatusOK, networkTestView{agentNetworkTestTarget(agent, snapshot.Summary), run})
+	view := networkTestView{Target: agentNetworkTestTarget(agent, snapshot.Summary), Run: run}
+	plan := planAgentRouteRetry(run)
+	now := time.Now().UTC()
+	view.Retrying = run != nil && run.RetryStartedAt != nil && now.Sub(*run.RetryStartedAt) < agentRouteCheckTimeout+time.Minute
+	if !view.Retrying && agent.Config.AllowsRouteRetry() && (len(plan.forward) > 0 || len(plan.back) > 0) {
+		switch {
+		case view.Target == "":
+			view.RetryBlocked = "当前缺少公网入口，无法重试"
+		case view.Target != run.Target:
+			view.RetryBlocked = "公网入口已变更，原检测记录无法按项重试"
+		case len(plan.back) > 0 && strings.TrimSpace(snapshot.OS) == "":
+			view.RetryBlocked = "Client 尚未上报系统信息，无法重试回程"
+		default:
+			view.CanRetry = true
+		}
+	}
+	if r.Method == http.MethodPost {
+		a.startAgentRouteRetry(w, user, agent, snapshot.OS, view, plan, now)
+		return
+	}
+	writeJSON(w, http.StatusOK, view)
 }
 
 func prepareSavedRoutePaths(run *model.AgentNetworkTest) {
@@ -58,14 +81,31 @@ func prepareSavedRoutePaths(run *model.AgentNetworkTest) {
 			classifyNetworkTestPath(path)
 		}
 		path.Lines = recognizedRouteLines(*path)
-		switch {
-		case path.Stats != nil && path.Stats.Loss >= 100, strings.HasPrefix(path.Error, "目标未响应"):
-			path.Status = "unreachable"
-		case path.Error != "":
-			path.Status = "failed"
-		default:
-			path.Status = "completed"
-		}
+		path.Status = routePathStatus(*path)
+	}
+}
+
+func routePathStatus(path model.AgentNetworkTestPath) string {
+	switch {
+	case path.Stats != nil && path.Stats.Loss >= 100, strings.HasPrefix(path.Error, "目标未响应"):
+		return "unreachable"
+	case path.Error != "":
+		return "failed"
+	default:
+		return "completed"
+	}
+}
+
+func routePathIssue(path model.AgentNetworkTestPath) string {
+	switch {
+	case path.Error != "":
+		return path.Error
+	case routePathStatus(path) == "unreachable":
+		return "目标未响应"
+	case len(recognizedRouteLines(path)) == 0:
+		return "未识别线路类型"
+	default:
+		return ""
 	}
 }
 
@@ -193,9 +233,12 @@ func (a *App) checkAgentRoute(snapshot model.AgentSnapshot) error {
 		if err != nil || !claimed {
 			return err
 		}
-		a.measureAgentRoute(agent.AgentID, snapshot.OS, run)
+		actor := model.XUIActionActor{Role: "system", Username: "route-check"}
+		run.Results = a.measureAgentRoute(agent.AgentID, snapshot.OS, run.Target, actor, routeCheckPlan{networktest.Carriers, networktest.Carriers})
+		completedAt := time.Now().UTC()
+		run.CompletedAt = &completedAt
 	} else {
-		if run.Outcome != "" {
+		if run.Outcome != "" || run.RetryStartedAt != nil {
 			return nil
 		}
 		if run.CompletedAt == nil {
@@ -213,6 +256,10 @@ func (a *App) checkAgentRoute(snapshot model.AgentSnapshot) error {
 			}
 		}
 	}
+	return a.finishAgentRouteCheck(agent, run)
+}
+
+func (a *App) finishAgentRouteCheck(agent model.AgentRecord, run *model.AgentNetworkTest) error {
 	lines := summarizeAgentRouteCheck(run)
 	reportResult, err := a.store.FinishAgentRouteCheck(agent.AgentID, *run, lines)
 	if err != nil {
@@ -226,13 +273,17 @@ func (a *App) checkAgentRoute(snapshot model.AgentSnapshot) error {
 		a.clearCustomerOverviewCache()
 	}
 	if len(run.Issues) > 0 {
+		stage, startedAt := "首检", run.StartedAt
+		if run.RetryStartedAt != nil {
+			stage, startedAt = "重试", *run.RetryStartedAt
+		}
 		detail := fmt.Sprintf("公网入口 %s。%s", run.Target, strings.Join(run.Issues, "；"))
-		log.Printf("Client %s 线路首检 %s：%s", agent.AgentID, run.Outcome, detail)
+		log.Printf("Client %s 线路%s %s：%s", agent.AgentID, stage, run.Outcome, detail)
 		if a.alerts != nil {
 			a.alerts.dispatch(alertMessage{
 				key:         "agent:" + agent.AgentID + ":route-check",
-				fingerprint: run.StartedAt.Format(time.RFC3339Nano),
-				title:       "Client 线路首检未全部识别",
+				fingerprint: startedAt.Format(time.RFC3339Nano),
+				title:       "Client 线路" + stage + "未全部识别",
 				severity:    "warning",
 				detail:      detail,
 				agent:       agent,
@@ -242,18 +293,26 @@ func (a *App) checkAgentRoute(snapshot model.AgentSnapshot) error {
 	return nil
 }
 
-func (a *App) measureAgentRoute(agentID, osName string, run *model.AgentNetworkTest) {
+func (a *App) measureAgentRoute(agentID, osName, target string, actor model.XUIActionActor, plan routeCheckPlan) []model.AgentNetworkTestPath {
 	ctx, cancel := context.WithTimeout(context.Background(), agentRouteCheckTimeout)
 	defer cancel()
 	forward := make(chan []model.AgentNetworkTestPath, 1)
 	back := make(chan []model.AgentNetworkTestPath, 1)
-	actor := model.XUIActionActor{Role: "system", Username: "route-check"}
-	go func() { forward <- networktest.RunGlobalping(ctx, networkTestHTTP, "route", run.Target) }()
-	go func() { back <- a.runAgentNetworkReturn(ctx, agentID, actor, osName) }()
-	run.Results = append(<-forward, (<-back)...)
-	enrichNetworkTestRoutes(ctx, run.Results)
-	completedAt := time.Now().UTC()
-	run.CompletedAt = &completedAt
+	go func() {
+		defer close(forward)
+		if len(plan.forward) > 0 {
+			forward <- networktest.RunGlobalping(ctx, networkTestHTTP, "route", target, plan.forward...)
+		}
+	}()
+	go func() {
+		defer close(back)
+		if len(plan.back) > 0 {
+			back <- a.runAgentNetworkReturn(ctx, agentID, actor, osName, plan.back)
+		}
+	}()
+	results := append(<-forward, (<-back)...)
+	enrichNetworkTestRoutes(ctx, results)
+	return results
 }
 
 func summarizeAgentRouteCheck(run *model.AgentNetworkTest) []string {
@@ -273,14 +332,7 @@ func summarizeAgentRouteCheck(run *model.AgentNetworkTest) []string {
 				lines = append(lines, line)
 			}
 		}
-		issue := path.Error
-		if issue == "" && path.Stats != nil && path.Stats.Loss == 100 {
-			issue = "目标未响应"
-		}
-		if issue == "" && len(recognized) == 0 {
-			issue = "未识别线路类型"
-		}
-		if issue != "" {
+		if issue := routePathIssue(path); issue != "" {
 			direction := "去程"
 			if path.Direction == "return" {
 				direction = "回程"
