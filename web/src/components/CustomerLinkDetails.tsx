@@ -16,6 +16,8 @@ const entranceStatus = {
   unresolved: { color: 'warning', label: '待解析' },
 }
 
+const ixPathLabels = { forward: '途经 IX', primary: '主用 IX', backup: '备用 IX' }
+
 export function CustomerTopologyMap({ steps, entrances = [], onCopy, onQR }: {
   steps: CustomerLinkStep[]
   entrances?: CustomerLinkEntrance[]
@@ -29,11 +31,16 @@ export function CustomerTopologyMap({ steps, entrances = [], onCopy, onQR }: {
         {entrances.length ? <div className="customer-topology-segment customer-entrance-segment">
           <div className="customer-entrance-list">
             {entrances.map(entrance => <div className="customer-entrance-row" key={entrance.assignment_id}>
-              <Space wrap size={[6, 4]}>
-                <Text strong>{entrance.name}</Text>
-                {entrance.route_type ? <Tag color="blue">{routeTypeLabels[entrance.route_type]}</Tag> : null}
-                <Tag color={entranceStatus[entrance.status]?.color}>{entranceStatus[entrance.status]?.label || '待解析'}</Tag>
-              </Space>
+              <div className="customer-entrance-details">
+                <Space wrap size={[6, 4]}>
+                  <Text strong>{entrance.name}</Text>
+                  {entrance.route_type ? <Tag color="blue">{routeTypeLabels[entrance.route_type]}</Tag> : null}
+                  <Tag color={entranceStatus[entrance.status]?.color}>{entranceStatus[entrance.status]?.label || '待解析'}</Tag>
+                </Space>
+                {entrance.ix_paths?.map((path, index) => (
+                  <div key={index}><Text type="secondary">{ixPathLabels[path.role]} · {path.names.join(' → ')}</Text></div>
+                ))}
+              </div>
               <Space size={4}>
                 <Button size="small" disabled={!entrance.import_url} onClick={() => onCopy(entrance)}>复制</Button>
                 <Button size="small" disabled={!entrance.import_url} onClick={() => onQR(entrance)}>二维码</Button>

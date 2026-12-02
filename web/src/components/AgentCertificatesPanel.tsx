@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Alert, AutoComplete, Button, Empty, Space, Table, Typography } from 'antd'
+import { useEffect, useId, useState } from 'react'
+import { AutoComplete, Button, Empty, Space, Table, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 
 import type { XUILocalCertificate } from '../types'
@@ -7,6 +7,7 @@ import type { AgentDetailPanelProps } from './AgentDetailPanel.types'
 import { formatDateTime } from '../lib/appHelpers'
 import { listPagination } from '../lib/pagination'
 import { buildPrimaryDomainOptions, firstCertificateDomainCandidate } from './AgentDetailHelpers'
+import { AdminHelpHint } from './AdminHelpHint'
 
 const { Text } = Typography
 
@@ -18,6 +19,7 @@ type AgentCertificatesPanelProps = Pick<AgentDetailPanelProps, 'selectedAgentId'
 export function AgentCertificatesPanel({ certificates, currentPrimaryDomain, selectedAgentId, canManageConfig, configSavingSection, onSavePrimaryDomain }: AgentCertificatesPanelProps) {
   const certificateDomainOptions = buildPrimaryDomainOptions(certificates || [])
   const [primaryDomainDraft, setPrimaryDomainDraft] = useState(currentPrimaryDomain)
+  const primaryDomainID = useId()
 
   useEffect(() => {
     setPrimaryDomainDraft(currentPrimaryDomain)
@@ -87,14 +89,13 @@ export function AgentCertificatesPanel({ certificates, currentPrimaryDomain, sel
 
   return certificates ? (
     <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-      <Alert
-        type="info"
-        showIcon
-        message="VPS 主域名"
-        description="导出的单节点链接会优先使用这里保存的主域名替代 IP；如果该 VPS 是 Realm 或 HAProxy 入口机，转发后的节点也会使用入口机的主域名和监听端口。SNI、Reality 等目标节点参数保持不变。"
-      />
+      <Space size={6}>
+        <Text strong><label htmlFor={primaryDomainID}>VPS 主域名</label></Text>
+        <AdminHelpHint label="查看 VPS 主域名说明" title="单节点链接优先使用保存的主域名。Realm 或 HAProxy 转发节点使用入口机的主域名和监听端口，SNI、Reality 等参数沿用目标节点配置。" />
+      </Space>
       <Space.Compact style={{ width: '100%' }}>
         <AutoComplete
+          id={primaryDomainID}
           allowClear
           value={primaryDomainDraft}
           options={certificateDomainOptions}

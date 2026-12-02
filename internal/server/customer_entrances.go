@@ -19,7 +19,8 @@ type customerEntranceRule struct {
 
 type customerEntranceResolution struct {
 	realmForwardResolution
-	viaIX bool
+	viaIX   bool
+	ixPaths []model.CustomerEntranceIXPath
 }
 
 func findCustomerEntranceRule(entry model.AgentEntryConfig, port int) customerEntranceRule {
@@ -58,37 +59,63 @@ func (rule customerEntranceRule) resolve(agent model.DashboardAgentView, context
 	switch rule.kind {
 	case "realm":
 		result.realmForwardResolution = resolveRealmForwardTarget(agent.AgentID, rule.realm, context.agentMap, context.targetOverviewByAgent)
-		result.viaIX = result.viaIX || customerRealmPathUsesIX(result.realmForwardResolution, context.agentMap)
+		result.addIXPath("forward", customerRealmPathIXNames(result.realmForwardResolution, context.agentMap))
 	case "haproxy":
 		paths, err := resolveHAProxyRulePaths(rule.haproxy, context)
 		if err == nil && len(paths) > 0 && validateHAProxyResolvedPaths(rule.haproxy, paths) == nil {
 			result.realmForwardResolution = paths[0].Resolution
-			for _, path := range paths {
-				result.viaIX = result.viaIX || customerRealmPathUsesIX(path.Resolution, context.agentMap)
+			for index, path := range paths {
+				result.addIXPath(customerHAProxyPathRole(index), customerRealmPathIXNames(path.Resolution, context.agentMap))
 			}
 		} else {
-			for _, target := range append([]model.HAProxyRealmTarget{rule.haproxy.Primary}, rule.haproxy.Backups...) {
-				result.viaIX = result.viaIX || agentHasPurpose(context.agentMap[target.AgentID], model.AgentPurposeIXRelay)
+			for index, target := range append([]model.HAProxyRealmTarget{rule.haproxy.Primary}, rule.haproxy.Backups...) {
+				if name := customerIXDisplayName(context.agentMap[target.AgentID]); name != "" {
+					result.addIXPath(customerHAProxyPathRole(index), []string{name})
+				}
 			}
 		}
 	}
 	return result
 }
 
-func customerRealmPathUsesIX(path realmForwardResolution, agents map[string]model.DashboardAgentView) bool {
-	if agentHasPurpose(agents[path.FinalAgentID], model.AgentPurposeIXRelay) {
-		return true
+func (resolution *customerEntranceResolution) addIXPath(role string, names []string) {
+	if len(names) > 0 {
+		resolution.viaIX = true
+		resolution.ixPaths = append(resolution.ixPaths, model.CustomerEntranceIXPath{Role: role, Names: names})
 	}
-	for _, hop := range path.Hops {
-		if agentHasPurpose(agents[hop.SourceAgentID], model.AgentPurposeIXRelay) {
-			return true
+}
+
+func customerHAProxyPathRole(index int) string {
+	if index == 0 {
+		return "primary"
+	}
+	return "backup"
+}
+
+func customerIXDisplayName(agent model.DashboardAgentView) string {
+	if !agentHasPurpose(agent, model.AgentPurposeIXRelay) {
+		return ""
+	}
+	return firstNonEmptyString(agent.CustomerDisplayName, "未设置展示名称")
+}
+
+func customerRealmPathIXNames(path realmForwardResolution, agents map[string]model.DashboardAgentView) []string {
+	var names []string
+	seen := make(map[string]bool)
+	add := func(agentID string) {
+		if name := customerIXDisplayName(agents[agentID]); !seen[agentID] && name != "" {
+			seen[agentID] = true
+			names = append(names, name)
 		}
 	}
-	if !path.Resolved && len(path.Hops) > 0 {
-		targetID := findRealmTargetAgentID(path.Hops[len(path.Hops)-1].Rule, agents)
-		return agentHasPurpose(agents[targetID], model.AgentPurposeIXRelay)
+	for _, hop := range path.Hops {
+		add(hop.SourceAgentID)
 	}
-	return false
+	add(path.FinalAgentID)
+	if !path.Resolved && len(path.Hops) > 0 {
+		add(findRealmTargetAgentID(path.Hops[len(path.Hops)-1].Rule, agents))
+	}
+	return names
 }
 
 func (resolution customerEntranceResolution) routeType(configured string) string {
@@ -135,14 +162,14 @@ func decorateCustomerEntrance(link *model.CustomerLinkView, assignment model.Cus
 	}
 	if !resolution.Resolved {
 		if managed {
-			setCustomerEntranceUnavailable(link, name, status)
+			setCustomerEntranceUnavailable(link, name, status, resolution.ixPaths)
 		}
 		return true
 	}
 	ref, ok := resolvedEntranceClient(assignment, resolution.realmForwardResolution, clients)
 	if !ok {
 		if managed {
-			setCustomerEntranceUnavailable(link, name, status)
+			setCustomerEntranceUnavailable(link, name, status, resolution.ixPaths)
 		}
 		return true
 	}
@@ -221,7 +248,8 @@ func decorateCustomerEntrance(link *model.CustomerLinkView, assignment model.Cus
 		presentCustomerXrayChain(link, agents[resolution.FinalAgentID])
 	}
 	link.Entrances = []model.CustomerLinkEntrance{{AssignmentID: assignment.ID, Name: entranceName, RouteType: link.RouteType,
-		Status: status, ImportURL: link.ImportURL, ShadowrocketImportURL: link.ShadowrocketImportURL, IEPLEntry: ieplEntry, IEPLExit: ieplExit}}
+		Status: status, ImportURL: link.ImportURL, ShadowrocketImportURL: link.ShadowrocketImportURL, IXPaths: resolution.ixPaths,
+		IEPLEntry: ieplEntry, IEPLExit: ieplExit}}
 	return true
 }
 
@@ -246,12 +274,12 @@ func recentCustomerEntranceAgent(agent model.DashboardAgentView, now time.Time) 
 	return false
 }
 
-func setCustomerEntranceUnavailable(link *model.CustomerLinkView, name, status string) {
+func setCustomerEntranceUnavailable(link *model.CustomerLinkView, name, status string, ixPaths []model.CustomerEntranceIXPath) {
 	link.EntryClientName, link.ImportName, link.Summary = name, name, name
 	link.InboundTag, link.ImportURL, link.ShadowrocketImportURL = "", "", ""
 	link.UnresolvedReason, link.Resolved = "入口暂不可用", false
 	link.Steps = []model.CustomerLinkStep{{Role: "entry", Label: name}}
-	link.Entrances = []model.CustomerLinkEntrance{{AssignmentID: link.AssignmentID, Name: name, RouteType: link.RouteType, Status: status}}
+	link.Entrances = []model.CustomerLinkEntrance{{AssignmentID: link.AssignmentID, Name: name, RouteType: link.RouteType, Status: status, IXPaths: ixPaths}}
 	link.TrafficUploadBytes, link.TrafficDownloadBytes, link.TrafficUsedBytes, link.TrafficLimitBytes = 0, 0, 0, 0
 	link.ExpireTime, link.XrayExpireTime, link.NodeExpireTime = 0, 0, 0
 	link.TrafficReset, link.TrafficResetDay, link.TrafficResetSupported = "", 0, false

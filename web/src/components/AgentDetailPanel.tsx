@@ -160,7 +160,7 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
   const showEntryTabs = canManageConfig && (savedEntryVisibility.showConnection || draftEntryVisibility.showConnection)
   const isIXClient = savedEntryVisibility.isIXClient || draftEntryVisibility.isIXClient
   const showCertificates = !restrictedView && !isIXClient
-  const mappingCount = (scope: 'public' | 'ix' | 'docker') => entryConfig.mappings?.filter((mapping) => mapping.use_for_export && entryMappingScope(mapping) === scope && (scope !== 'public' || publicMappingIsActive(entryConfig, mapping))).length || 0
+  const mappingCount = (scope: 'public' | 'ix') => entryConfig.mappings?.filter((mapping) => mapping.use_for_export && entryMappingScope(mapping) === scope && (scope !== 'public' || publicMappingIsActive(entryConfig, mapping))).length || 0
   const dockerBridge = connection.deployment === 'docker' && connection.docker_network === 'bridge'
   const portPolicyCount = managedConfig?.entry?.network_policy?.rules?.length || selectedAgent.entry?.network_policy?.rules?.length || selectedAgent.network_policy?.rules?.length || 0
   const internalNodeCount = overview?.nodes.length ?? selectedAgent.node_count ?? 0
@@ -396,33 +396,6 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
 
   const xuiInnerTabs: TabsProps['items'] = featureEnabled.xui ? [
     {
-      key: 'actions',
-      label: `x-ui 操作 (${xuiActions.length})`,
-      children: (
-        <Space direction="vertical" size="middle" style={{ width: '100%' }}>
-          <Alert
-            type="warning"
-            showIcon
-            message="这里现在通过 WS 实时下发 x-ui 指令"
-            description="入站节点请直接通过 x-ui 面板手动新增；中心会把其它 client 的节点导入为当前 client 的出站，并通过在线 Client 实时执行和回传结果。Client 不在线时会保留任务等待轮询。"
-          />
-          <Space wrap>
-            <Button type="primary" disabled={!selectedAgentId} onClick={onCreateRoutingAction}>新增操作</Button>
-            {!restrictedView ? <Button danger onClick={openRealtimeTerminal}>实时 TTY</Button> : null}
-            {!restrictedView ? <Button loading={remoteCommandLoading} onClick={openRemoteCommand}>单次命令</Button> : null}
-
-            <Button icon={<ReloadOutlined />} disabled={!selectedAgentId} loading={xuiActionsLoading} onClick={onRefreshXUIActions}>刷新操作记录</Button>
-          </Space>
-          <Table rowKey={(record) => record.id} columns={xuiActionColumns} dataSource={xuiActions} loading={xuiActionsLoading} pagination={listPagination} scroll={{ x: 820 }} />
-        </Space>
-      ),
-    },
-    ...(canManageConfig ? [{
-      key: 'xui-config',
-      label: '配置',
-      children: renderManagedConfigSection('xui'),
-    }] : []),
-    {
       key: 'nodes',
       label: `节点 (${overview?.nodes.length || 0})`,
       children: overview ? (
@@ -431,7 +404,7 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
           nodes={overview.nodes}
           agentID={selectedAgentId}
           selectedNodeAnchor={selectedNodeAnchor}
-          active={activeTabKey === 'nodes'}
+          active={activeTabKey === 'nodes' || activeTabKey === 'xui'}
         >
           {(nodes) => renderNodeClientHierarchySections(
             nodes,
@@ -459,15 +432,37 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
       ),
     },
     ...routingTabs,
-    ...(canManageConfig && dockerBridge ? [{
-      key: 'xui-port-mapping',
-      label: `Docker 宿主机端口 (${mappingCount('docker')})`,
-      children: renderEntrySection('docker'),
+    {
+      key: 'actions',
+      label: `日志 (${xuiActions.length})`,
+      children: (
+        <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+          <Space wrap>
+            <Button type="primary" disabled={!selectedAgentId} onClick={onCreateRoutingAction}>新增操作</Button>
+            {!restrictedView ? <Button danger onClick={openRealtimeTerminal}>实时 TTY</Button> : null}
+            {!restrictedView ? <Button loading={remoteCommandLoading} onClick={openRemoteCommand}>单次命令</Button> : null}
+            <Button icon={<ReloadOutlined />} disabled={!selectedAgentId} loading={xuiActionsLoading} onClick={onRefreshXUIActions}>刷新操作记录</Button>
+            <AdminHelpHint label="查看 x-ui 操作日志说明" title="Server 通过 WebSocket 向在线 Client 下发 x-ui 操作。离线时，任务会保留到后续轮询执行。新增入站节点请在 x-ui 面板操作。" />
+          </Space>
+          <Table rowKey={(record) => record.id} columns={xuiActionColumns} dataSource={xuiActions} loading={xuiActionsLoading} pagination={listPagination} scroll={{ x: 820 }} />
+        </Space>
+      ),
+    },
+    ...(canManageConfig ? [{
+      key: 'xui-config',
+      label: '配置',
+      children: (
+        <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+          {renderManagedConfigSection('xui')}
+          {dockerBridge && renderEntrySection('docker')}
+        </Space>
+      ),
     }] : []),
   ] : []
 
   const xuiInnerTabKeys = new Set((xuiInnerTabs || []).map((item) => String(item?.key || '')))
-  const xuiInnerActiveKey = xuiInnerTabKeys.has(activeTabKey) ? activeTabKey : 'actions'
+  const requestedXUIInnerTabKey = activeTabKey === 'xui-port-mapping' ? 'xui-config' : activeTabKey
+  const xuiInnerActiveKey = xuiInnerTabKeys.has(requestedXUIInnerTabKey) ? requestedXUIInnerTabKey : 'nodes'
   const xuiTabs: TabsProps['items'] = featureEnabled.xui ? [{
     key: 'xui',
     label: 'X-UI',
@@ -630,7 +625,7 @@ export function AgentDetailPanel(props: AgentDetailPanelProps) {
     ...supportTabs,
   ]
   const requestedTabKey = ['network-interface-traffic', 'realm-traffic'].includes(activeTabKey) ? 'traffic-monitor' : activeTabKey
-  const effectiveActiveTabKey = featureEnabled.xui && (activeTabKey === 'xui' || xuiInnerTabKeys.has(activeTabKey))
+  const effectiveActiveTabKey = featureEnabled.xui && (activeTabKey === 'xui' || xuiInnerTabKeys.has(requestedXUIInnerTabKey))
     ? 'xui'
     : showEntryTabs && ['nat', 'nat-connection', 'nat-port-mapping', 'ix-port-mapping', 'entry-connection'].includes(activeTabKey)
       ? 'nat'

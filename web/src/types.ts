@@ -684,6 +684,7 @@ export interface CustomerLinkEntrance {
   status: 'online' | 'offline' | 'disabled' | 'unresolved'
   import_url?: string
   shadowrocket_import_url?: string
+  ix_paths?: { role: 'forward' | 'primary' | 'backup'; names: string[] }[]
 }
 
 export interface CustomerOverviewResponse {

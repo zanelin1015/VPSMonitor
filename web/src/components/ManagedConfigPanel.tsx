@@ -253,18 +253,12 @@ export function ManagedConfigPanel(props: ConfigPanelProps) {
         />
       ) : null}
 
-      <Alert
-        type="info"
-        showIcon
-        message="统一配置说明"
-        description="client 注册后，server 会保存并下发托管参数。x-ui 配置由 client 使用。"
-        className="compact-alert"
-        style={hiddenSectionStyle('basic')}
-      />
-
       <Card className="config-section-card" bordered={false} style={hiddenSectionStyle('basic')}>
         <div className="section-title-row">
-          <Title level={4}>Client 信息</Title>
+          <div className="admin-help-title-group">
+            <Title level={4}>Client 信息</Title>
+            <AdminHelpHint label="查看托管配置说明" title="Client 注册后，Server 会保存并下发托管参数，Client 使用下发的 x-ui 配置。" />
+          </div>
           {sectionSaveButton('client', '保存 Client 信息')}
         </div>
         <Row gutter={[16, 16]}>
@@ -505,7 +499,7 @@ export function ManagedConfigPanel(props: ConfigPanelProps) {
           ) : null}
           <Col xs={24} md={8}>
             <Text type="secondary">Docker 配置说明</Text>
-            <div className="muted-line">Bridge 网络的映射在「X-UI → Docker 宿主机端口」登记。Host 网络使用服务监听端口。</div>
+            <div className="muted-line">Bridge 网络的映射在下方「Docker 宿主机端口」登记。Host 网络使用服务监听端口。</div>
           </Col>
           <Col xs={24} md={12}>
             <div className="xui-config-field">

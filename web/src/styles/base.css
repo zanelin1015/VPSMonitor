@@ -243,13 +243,21 @@ body {
 }
 
 .admin-help-icon {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: var(--muted);
   cursor: pointer;
+  font: inherit;
   transition: color 0.2s ease;
+  vertical-align: middle;
 }
 
 .admin-help-icon:hover,
-.admin-help-icon:focus {
+.admin-help-icon:focus-visible {
   color: var(--primary);
 }
 
@@ -490,12 +498,6 @@ body {
 .admin-announcement-editor .ant-col > .ant-typography {
   display: block;
   margin-bottom: 6px;
-}
-
-.admin-help-icon {
-  display: inline-block;
-  flex: 0 0 auto;
-  vertical-align: middle;
 }
 
 .admin-announcement-history .ant-card-body {

@@ -170,7 +170,7 @@ export function EntryConnectionSection({ mode = 'connection', entry, nodes, fall
                   <Input id={`${fieldID}-note`} value={row.note || ''} onChange={(event) => update(index, { note: event.target.value })} />
                 </Col>
               </Row>
-              {usesLegacyHostPort && <Text type="secondary" className="entry-connection-hint">{row.host_port ? `沿用已登记的宿主机端口 ${row.host_port}` : '请先在 X-UI 的 Docker 宿主机端口页登记此节点。'}</Text>}
+              {usesLegacyHostPort && <Text type="secondary" className="entry-connection-hint">{row.host_port ? `沿用已登记的宿主机端口 ${row.host_port}` : '请先在「X-UI → 配置 → Docker 宿主机端口」登记此节点。'}</Text>}
             </div>
           })}
         </div>

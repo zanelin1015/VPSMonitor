@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,8 +26,9 @@ func TestCustomerMultiEntranceSharesXrayQuotaHistoryAndExpiry(t *testing.T) {
 		port, targetPort                                        int
 	}{
 		{"gz", "ix", "CN-广州入口 - COX", "广州入口", "domestic_entry", "optimized", "", 20001, 15601},
-		{"hz", "ix", "国内入口 - IX-HK / HK-SS - ATT", "杭州入口", "domestic_entry", "", "杭州市", 20002, 15601},
-		{"ix", "xray", "private relay", "private relay", "ix_relay", "", "", 15601, 443},
+		{"hz", "ix-west", "国内入口 - IX-HK / HK-SS - ATT", "杭州入口", "domestic_entry", "", "杭州市", 20002, 15601},
+		{"ix", "xray", "private relay", "深港", "ix_relay", "", "", 15601, 443},
+		{"ix-west", "xray", "private relay", "前海", "ix_relay", "", "", 15601, 443},
 		{"xray", "", "", "HK relay", "xray_line", "", "", 0, 0},
 		{"cox", "", "", "COX落地", "residential_exit", "", "", 0, 0},
 	} {
@@ -139,20 +141,27 @@ func TestCustomerMultiEntranceSharesXrayQuotaHistoryAndExpiry(t *testing.T) {
 	if link.ImportName != "IEPL-杭州入口/广州入口-US-COX" || link.EntryClientName != link.ImportName || link.Summary != link.ImportName {
 		t.Fatalf("unexpected grouped IEPL title: %q", link.ImportName)
 	}
-	for index, expected := range []string{"IEPL-杭州入口-US-COX", "IEPL-广州入口-US-COX"} {
+	for index, expected := range []struct{ name, ix string }{
+		{"IEPL-杭州入口-US-COX", "前海"},
+		{"IEPL-广州入口-US-COX", "深港"},
+	} {
 		entry := link.Entrances[index]
-		if entry.Name != expected {
-			t.Fatalf("expected entrance %q, got %q", expected, entry.Name)
+		if entry.Name != expected.name {
+			t.Fatalf("expected entrance %q, got %q", expected.name, entry.Name)
+		}
+		if len(entry.IXPaths) != 1 || entry.IXPaths[0].Role != "forward" || !slices.Equal(entry.IXPaths[0].Names, []string{expected.ix}) {
+			t.Fatalf("entrance %q should show its own IX %q: %#v", expected.name, expected.ix, entry.IXPaths)
 		}
 		for _, raw := range []string{entry.ImportURL, firstNonEmptyString(entry.ShadowrocketImportURL, entry.ImportURL)} {
 			importURL, err := url.Parse(raw)
-			if err != nil || importURL.Fragment != expected {
-				t.Fatalf("expected IEPL import name %q", expected)
+			if err != nil || importURL.Fragment != expected.name {
+				t.Fatalf("expected IEPL import name %q", expected.name)
 			}
 		}
 	}
 	subscription := buildMihomoSubscription(customer.CustomerUser, overview.SubscriptionLinks)
-	if !strings.Contains(subscription, "gz.example.com") || !strings.Contains(subscription, "hz.example.com") || strings.Contains(subscription, "ix.example.com") {
+	if !strings.Contains(subscription, "gz.example.com") || !strings.Contains(subscription, "hz.example.com") ||
+		strings.Contains(subscription, "ix.example.com") || strings.Contains(subscription, "ix-west.example.com") {
 		t.Fatalf("wrong subscription endpoints: %s", subscription)
 	}
 	assertContains(t, subscription, `name: "IEPL-杭州入口-US-COX"`)
@@ -258,7 +267,7 @@ func TestCustomerHAProxyEntranceUsesIEPLForIXBackup(t *testing.T) {
 	context := forwardedOverviewContext{
 		agentMap: map[string]model.DashboardAgentView{
 			"plain": {AgentID: "plain", Entry: model.AgentEntryConfig{PortForwarding: realm}},
-			"ix": {AgentID: "ix", Entry: model.AgentEntryConfig{
+			"ix": {AgentID: "ix", AgentName: "private-inventory-name", Entry: model.AgentEntryConfig{
 				PortForwarding: realm,
 				Classification: &model.AgentClassification{Purposes: []string{model.AgentPurposeIXRelay}},
 			}},
@@ -276,7 +285,9 @@ func TestCustomerHAProxyEntranceUsesIEPLForIXBackup(t *testing.T) {
 		t.Fatalf("ordinary path should retain its configured route type: %#v", result)
 	}
 	rule.haproxy.Backups = []model.HAProxyRealmTarget{{AgentID: "ix", RealmRuleID: "relay", Port: 15601}}
-	if result := rule.resolve(agent, context); !result.Resolved || result.routeType("optimized") != model.CustomerRouteTypeIEPL {
-		t.Fatalf("IX backup path should mark the entrance as IEPL: %#v", result)
+	result := rule.resolve(agent, context)
+	if !result.Resolved || result.routeType("optimized") != model.CustomerRouteTypeIEPL ||
+		len(result.ixPaths) != 1 || result.ixPaths[0].Role != "backup" || !slices.Equal(result.ixPaths[0].Names, []string{"未设置展示名称"}) {
+		t.Fatalf("IX backup path should mark the entrance as IEPL and hide the private inventory name: %#v", result)
 	}
 }

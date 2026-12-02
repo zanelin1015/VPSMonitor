@@ -101,15 +101,21 @@ type CustomerLinkStep struct {
 	ExitIP      string `json:"exit_ip,omitempty"`
 }
 
+type CustomerEntranceIXPath struct {
+	Role  string   `json:"role"`
+	Names []string `json:"names"`
+}
+
 type CustomerLinkEntrance struct {
-	AssignmentID          int64  `json:"assignment_id"`
-	Name                  string `json:"name"`
-	RouteType             string `json:"route_type,omitempty"`
-	Status                string `json:"status"`
-	ImportURL             string `json:"import_url,omitempty"`
-	ShadowrocketImportURL string `json:"shadowrocket_import_url,omitempty"`
-	IEPLEntry             string `json:"-"`
-	IEPLExit              string `json:"-"`
+	AssignmentID          int64                    `json:"assignment_id"`
+	Name                  string                   `json:"name"`
+	RouteType             string                   `json:"route_type,omitempty"`
+	Status                string                   `json:"status"`
+	ImportURL             string                   `json:"import_url,omitempty"`
+	ShadowrocketImportURL string                   `json:"shadowrocket_import_url,omitempty"`
+	IXPaths               []CustomerEntranceIXPath `json:"ix_paths,omitempty"`
+	IEPLEntry             string                   `json:"-"`
+	IEPLExit              string                   `json:"-"`
 }
 
 // CustomerTrafficSource identifies the real Xray account behind an authorization.

@@ -1167,6 +1167,7 @@ html[data-theme='dark'] .customer-topology-canvas {
   border: 1px solid var(--border, #d7e0eb);
   border-radius: 10px;
 }
+.customer-entrance-details { min-width: 0; overflow-wrap: anywhere; }
 .customer-entrance-segment { align-items: center; }
 @media (max-width: 640px) {
   .customer-topology-multi-entrance .customer-topology-track { flex-direction: column; align-items: stretch; min-width: 0; }
