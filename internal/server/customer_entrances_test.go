@@ -27,8 +27,8 @@ func TestCustomerMultiEntranceSharesXrayQuotaHistoryAndExpiry(t *testing.T) {
 	}{
 		{"gz", "ix", "CN-广州入口 - COX", "广州入口", "domestic_entry", "optimized", "", 20001, 15601},
 		{"hz", "ix-west", "国内入口 - IX-HK / HK-SS - ATT", "杭州入口", "domestic_entry", "", "杭州市", 20002, 15601},
-		{"ix", "xray", "private relay", "深港", "ix_relay", "", "", 15601, 443},
-		{"ix-west", "xray", "private relay", "前海", "ix_relay", "", "", 15601, 443},
+		{"ix", "xray", "private relay", "IPLC深港", "ix_relay", "", "", 15601, 443},
+		{"ix-west", "xray", "private relay", "沪港专线", "ix_relay", "", "", 15601, 443},
 		{"xray", "", "", "HK relay", "xray_line", "", "", 0, 0},
 		{"cox", "", "", "COX落地", "residential_exit", "", "", 0, 0},
 	} {
@@ -138,12 +138,13 @@ func TestCustomerMultiEntranceSharesXrayQuotaHistoryAndExpiry(t *testing.T) {
 		link.Steps[1].CountryCode != "US" || link.ExitType != "residential" {
 		t.Fatalf("expected the grouped topology to show HK and the named COX exit: %#v", link)
 	}
-	if link.ImportName != "IEPL-杭州入口/广州入口-US-COX" || link.EntryClientName != link.ImportName || link.Summary != link.ImportName {
+	const groupedCOXName = "IEPL-杭州入口-沪港专线/广州入口-IPLC深港-US-COX"
+	if link.ImportName != groupedCOXName || link.EntryClientName != link.ImportName || link.Summary != link.ImportName {
 		t.Fatalf("unexpected grouped IEPL title: %q", link.ImportName)
 	}
 	for index, expected := range []struct{ name, ix string }{
-		{"IEPL-杭州入口-US-COX", "前海"},
-		{"IEPL-广州入口-US-COX", "深港"},
+		{"IEPL-杭州入口-沪港专线-US-COX", "沪港专线"},
+		{"IEPL-广州入口-IPLC深港-US-COX", "IPLC深港"},
 	} {
 		entry := link.Entrances[index]
 		if entry.Name != expected.name {
@@ -164,8 +165,10 @@ func TestCustomerMultiEntranceSharesXrayQuotaHistoryAndExpiry(t *testing.T) {
 		strings.Contains(subscription, "ix.example.com") || strings.Contains(subscription, "ix-west.example.com") {
 		t.Fatalf("wrong subscription endpoints: %s", subscription)
 	}
-	assertContains(t, subscription, `name: "IEPL-杭州入口-US-COX"`)
-	assertContains(t, subscription, `name: "IEPL-广州入口-US-COX"`)
+	assertContains(t, subscription, `name: "IEPL-杭州入口-沪港专线-US-COX"`)
+	assertContains(t, subscription, `name: "IEPL-广州入口-IPLC深港-US-COX"`)
+	assertContains(t, subscription, "name: 🇭🇰 香港节点\n    type: select\n    proxies:\n      - \"DIRECT\"")
+	assertContains(t, subscription, "name: 🇺🇲 美国节点\n    type: select\n    proxies:\n      - \"IEPL-广州入口-IPLC深港-US-COX\"\n      - \"IEPL-杭州入口-沪港专线-US-COX\"")
 	token, _, err := f.s.CreateCustomerSession(customer.ID, time.Hour)
 	if err != nil {
 		t.Fatal(err)
@@ -196,11 +199,11 @@ func TestCustomerMultiEntranceSharesXrayQuotaHistoryAndExpiry(t *testing.T) {
 	}
 	steps := overview.Links[0].Steps
 	if len(steps) != 2 || steps[1].Label != "COX落地" || overview.Links[0].RouteType != model.CustomerRouteTypeIEPL ||
-		overview.Links[0].Entrances[0].Status != "disabled" || overview.Links[0].ImportName != "IEPL-杭州入口/广州入口-US-COX" {
+		overview.Links[0].Entrances[0].Status != "disabled" || overview.Links[0].ImportName != groupedCOXName {
 		t.Fatalf("expected the disabled entrance to keep the shared exit and route type: %#v", overview.Links[0])
 	}
 	subscription = buildMihomoSubscription(customer.CustomerUser, overview.SubscriptionLinks)
-	if !strings.Contains(subscription, "gz.example.com") || strings.Contains(subscription, "hz.example.com") || strings.Contains(subscription, "IEPL-杭州入口-US-COX") {
+	if !strings.Contains(subscription, "gz.example.com") || strings.Contains(subscription, "hz.example.com") || strings.Contains(subscription, "IEPL-杭州入口-沪港专线-US-COX") {
 		t.Fatalf("disabled listener should not be in the subscription: %s", subscription)
 	}
 
@@ -243,11 +246,11 @@ func TestCustomerMultiEntranceSharesXrayQuotaHistoryAndExpiry(t *testing.T) {
 				t.Fatalf("expected both existing grants to stay grouped: %#v (%v)", overview, err)
 			}
 			link := overview.Links[0]
-			if link.RouteType != model.CustomerRouteTypeIEPL || link.ExitCountryCode != test.country || link.ImportName != "IEPL-杭州入口/广州入口-"+test.suffix {
+			if link.RouteType != model.CustomerRouteTypeIEPL || link.ExitCountryCode != test.country || link.ImportName != "IEPL-杭州入口-沪港专线/广州入口-IPLC深港-"+test.suffix {
 				t.Fatalf("unexpected IEPL title: type=%q exit=%q title=%q", link.RouteType, link.ExitCountryCode, link.ImportName)
 			}
 			subscription := buildMihomoSubscription(customer.CustomerUser, overview.SubscriptionLinks)
-			for index, entranceName := range []string{"杭州入口", "广州入口"} {
+			for index, entranceName := range []string{"杭州入口-沪港专线", "广州入口-IPLC深港"} {
 				expected := "IEPL-" + entranceName + "-" + test.suffix
 				entry := link.Entrances[index]
 				importURL, err := url.Parse(entry.ImportURL)
@@ -257,6 +260,19 @@ func TestCustomerMultiEntranceSharesXrayQuotaHistoryAndExpiry(t *testing.T) {
 				assertContains(t, subscription, `name: "`+expected+`"`)
 			}
 		})
+	}
+}
+
+func TestCustomerIEPLEntryNameUsesNamedPrimaryHops(t *testing.T) {
+	paths := []model.CustomerEntranceIXPath{
+		{Role: "primary", Names: []string{"前海", unnamedCustomerIX, "IPLC深港"}},
+		{Role: "backup", Names: []string{"沪港专线"}},
+	}
+	if got := customerIEPLEntryName("广州入口", paths); got != "广州入口-前海-IPLC深港" {
+		t.Fatalf("expected only named primary hops in order, got %q", got)
+	}
+	if got := customerIEPLEntryName("广州入口", paths[1:]); got != "广州入口" {
+		t.Fatalf("expected the entrance name for a backup-only IX, got %q", got)
 	}
 }
 

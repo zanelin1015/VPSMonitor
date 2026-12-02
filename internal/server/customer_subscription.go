@@ -147,7 +147,15 @@ func buildMihomoSubscription(user model.CustomerUser, links []model.CustomerLink
 		if !ok {
 			continue
 		}
-		if mihomoProxyIsRemovedRegion(proxy.Name) {
+		proxy.matchName = name
+		// Keep transit aliases out of the region and capability matching.
+		if len(link.Entrances) == 1 && strings.TrimSpace(link.Remark) == "" {
+			entrance := link.Entrances[0]
+			if entrance.IEPLEntry != "" && entrance.IEPLExit != "" {
+				proxy.matchName = customerIEPLName(entrance.IEPLEntry, entrance.IEPLExit)
+			}
+		}
+		if mihomoProxyIsRemovedRegion(proxy.matchName) {
 			continue
 		}
 		configureMihomoRealityHandshake(&proxy, link.XrayVersion)

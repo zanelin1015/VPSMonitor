@@ -96,7 +96,7 @@ func customerIXDisplayName(agent model.DashboardAgentView) string {
 	if !agentHasPurpose(agent, model.AgentPurposeIXRelay) {
 		return ""
 	}
-	return firstNonEmptyString(agent.CustomerDisplayName, "未设置展示名称")
+	return firstNonEmptyString(agent.CustomerDisplayName, unnamedCustomerIX)
 }
 
 func customerRealmPathIXNames(path realmForwardResolution, agents map[string]model.DashboardAgentView) []string {
@@ -190,7 +190,7 @@ func decorateCustomerEntrance(link *model.CustomerLinkView, assignment model.Cus
 		ieplEntry = firstNonEmptyString(agent.CustomerDisplayName, name)
 		exitRegion := firstNonEmptyString(link.ExitCountryCode, link.ExitCountryName)
 		ieplExit = customerIEPLExitName(exit, agents[exit.landingAgentID], exitRegion)
-		name = customerIEPLName(ieplEntry, ieplExit)
+		name = customerIEPLName(customerIEPLEntryName(ieplEntry, resolution.ixPaths), ieplExit)
 		entranceName, link.ImportName = name, name
 	}
 	link.TrafficSource = &model.CustomerTrafficSource{

@@ -72,7 +72,7 @@ func renderMihomoProxyNamesWithFallback(proxies []mihomoProxy, fallback string) 
 func filterMihomoProxies(proxies []mihomoProxy, region mihomoProxyRegion) []mihomoProxy {
 	filtered := make([]mihomoProxy, 0, len(proxies))
 	for _, proxy := range proxies {
-		if mihomoProxyMatchesRegion(proxy.Name, region) {
+		if mihomoProxyMatchesRegion(firstNonEmptyString(proxy.matchName, proxy.Name), region) {
 			filtered = append(filtered, proxy)
 		}
 	}
@@ -117,6 +117,7 @@ func mihomoProxyMatchesRegion(name string, region mihomoProxyRegion) bool {
 
 type mihomoProxy struct {
 	Name        string
+	matchName   string
 	DialerProxy string
 	Fields      []mihomoField
 	Objects     []mihomoObject
