@@ -4,7 +4,7 @@ import type { XUIClientBillingConfig, XUIClientConfigChanges, XUIClientConfigReq
 import { fetchJSON, isUnauthorized } from '../lib/api'
 import { clientBillingPatchFromStart, dateInputToStartMillis } from '../lib/appHelpersBilling'
 import { clientTrafficResetOptions, clientTrafficResetStartDay } from '../lib/clientTrafficReset'
-import { accountBasedClient, beijingDateInput, buildClientConfigRequest, CLIENT_CONFIG_FIELD_LABELS, clientConfigSaveStatus, createClientConfigDraft, editClientBilling, retryClientConfigRequest } from '../lib/clientConfig'
+import { accountBasedClient, beijingDateInput, buildClientConfigRequest, CLIENT_CONFIG_FIELD_LABELS, clientConfigSaveStatus, createClientConfigDraft, editClientBilling, renewClientBilling, retryClientConfigRequest } from '../lib/clientConfig'
 
 export function XUIClientConfigModal({ agentID, record, billing, initialSave, onClose, onSaved, onUnauthorized }: {
   agentID: string
@@ -144,7 +144,12 @@ export function XUIClientConfigModal({ agentID, record, billing, initialSave, on
         </div>
       </section>
       <section className="client-config-section">
-        <Typography.Text strong>收费配置</Typography.Text>
+        <Space wrap>
+          <Typography.Text strong>收费配置</Typography.Text>
+          {previousBilling && (previousBilling.start_time || previousBilling.expire_time) ? (
+            <Button size="small" onClick={() => setDraft(current => renewClientBilling(current, previousBilling))}>续费一期</Button>
+          ) : null}
+        </Space>
         <div className="client-config-grid">
           <Form.Item label="收费金额"><InputNumber aria-label="收费金额" min={0} precision={2} value={draft.billing.revenue_amount} onChange={value => setDraft(current => editClientBilling(current, { revenue_amount: value ?? NaN }))} /></Form.Item>
           <Form.Item label="币种"><Select aria-label="币种" value={draft.billing.revenue_currency} options={[{ value: 'CNY', label: 'CNY' }, { value: 'USDT', label: 'USDT' }]} onChange={value => setDraft(current => editClientBilling(current, { revenue_currency: value }))} /></Form.Item>
@@ -155,7 +160,9 @@ export function XUIClientConfigModal({ agentID, record, billing, initialSave, on
       <section className="client-config-section">
         <Typography.Text strong>时间配置</Typography.Text>
         <div className="client-config-grid">
-          <Form.Item label="开始日期（北京时间）"><Input aria-label="开始日期" type="date" value={beijingDateInput(draft.billing.start_time)} onChange={event => { const start = dateInputToStartMillis(event.target.value); setDraft(current => editClientBilling(current, { start_time: start })) }} /></Form.Item>
+          <Form.Item label="开始日期（北京时间）" extra={draft.billing.start_time && draft.billing.start_time !== dateInputToStartMillis(beijingDateInput(draft.billing.start_time)) ? `开始时间 ${beijingDateInput(draft.billing.start_time, true).replace('T', ' ')}` : undefined}>
+            <Input aria-label="开始日期" type="date" value={beijingDateInput(draft.billing.start_time)} onChange={event => { const start = dateInputToStartMillis(event.target.value); setDraft(current => editClientBilling(current, { start_time: start })) }} />
+          </Form.Item>
           <Form.Item label="到期限制"><Space><Switch aria-label="不限期" checked={draft.unlimitedExpiry} onChange={unlimitedExpiry => setDraft(current => ({ ...current, unlimitedExpiry, manualExpiry: unlimitedExpiry, billing: { ...current.billing, expire_time: unlimitedExpiry ? 0 : clientBillingPatchFromStart(current.billing.start_time || 0, current.billing.revenue_cycle).expire_time } }))} /><span>不限期</span></Space></Form.Item>
           {!draft.unlimitedExpiry ? <Form.Item className="client-config-full" label="到期时间（北京时间，精确到秒）" extra={account ? '节点账号的到期日期仅用于本系统收费记录' : '手动填写的到期时间优先；保存不会自动续期'}>
             <div className="client-config-expiry-input"><Input aria-label="到期时间" type="datetime-local" step={1} value={beijingDateInput(draft.billing.expire_time, true)} onChange={event => { const expiry = event.target.value ? Date.parse(`${event.target.value}+08:00`) : 0; setDraft(current => ({ ...current, manualExpiry: true, billing: { ...current.billing, expire_time: expiry } })) }} />

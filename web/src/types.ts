@@ -78,6 +78,29 @@ export interface FinanceClientView {
   expiry_time?: number
 }
 
+export interface ClientServicePeriod {
+  id: number
+  agent_id: string
+  agent_name: string
+  agent_tags?: string[]
+  client_id?: string
+  inbound_id: number
+  inbound_tag?: string
+  email: string
+  start_time: number
+  end_time: number
+  cycle: NonNullable<XUIClientBillingConfig['revenue_cycle']>
+  charges: {
+    amount: number
+    currency: string
+    price_amount?: number
+    price_cycle?: NonNullable<XUIClientBillingConfig['revenue_cycle']>
+    customer_id?: number
+    customer_name?: string
+    override?: boolean
+  }[]
+}
+
 export interface AgentLogEntry {
   time: string
   level?: string

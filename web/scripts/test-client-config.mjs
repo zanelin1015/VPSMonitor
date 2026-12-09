@@ -58,6 +58,14 @@ try {
   const feeOnly = lib.buildClientConfigRequest(record, undefined, noStored, lib.editClientBilling(noStored, { revenue_amount: 99 }), 'request-fee-only')
   assert.equal(feeOnly.billing.start_time, 0, 'fee edits do not persist an inferred date')
   assert.deepEqual(feeOnly.changes, {})
+  const cutoff = Date.parse('2026-02-17T16:30:00+08:00')
+  const previousTerm = { ...billing, revenue_cycle: 'month', start_time: Date.parse('2026-01-17T16:30:00+08:00'), expire_time: cutoff }
+  const renewalDraft = lib.createClientConfigDraft(record, previousTerm)
+  const renewed = lib.renewClientBilling(renewalDraft, previousTerm, cutoff - 86400000)
+  assert.equal(renewed.billing.start_time, cutoff, 'early renewal starts exactly at the old service cutoff')
+  assert.equal(renewed.billing.expire_time, Date.parse('2026-03-17T16:30:00+08:00'))
+  const late = lib.renewClientBilling(renewalDraft, previousTerm, cutoff + 86400000)
+  assert.equal(late.billing.start_time, cutoff + 86400000, 'late renewal keeps the expired gap')
   const save = { request_id: 'saved-all', billing: request.billing, billing_saved: true, action: { status: 'failed', result: { field_results: { enable: { verified: true }, totalGB: { verified: true }, expiryTime: { verified: false }, trafficReset: { verified: true }, trafficResetDay: { verified: false } } } } }
   const retry = lib.retryClientConfigRequest(request, save, 'request-retry')
   assert.equal(retry.changes.enabled, undefined)

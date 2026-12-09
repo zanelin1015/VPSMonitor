@@ -92,6 +92,9 @@ func TestUnifiedClientConfigTransactionAndIdempotency(t *testing.T) {
 
 func TestUnifiedClientConfigRollsBackBillingAndAuditWhenQueueFails(t *testing.T) {
 	s, req, target := clientConfigStoreFixture(t)
+	start := time.Date(2026, time.January, 17, 0, 0, 0, 0, model.BeijingLocation)
+	req.Billing.StartTime = start.UnixMilli()
+	req.Billing.ExpireTime = start.AddDate(0, 3, 0).UnixMilli()
 	if _, err := s.db.Exec(`CREATE TRIGGER fail_config_queue BEFORE INSERT ON xui_actions BEGIN SELECT RAISE(ABORT, 'simulated queue failure'); END;`); err != nil {
 		t.Fatal(err)
 	}
@@ -108,6 +111,94 @@ func TestUnifiedClientConfigRollsBackBillingAndAuditWhenQueueFails(t *testing.T)
 	}
 	if _, found, err := s.GetXUIClientConfigSave("source", req.RequestID); err != nil || found {
 		t.Fatal("rolled-back save left a receipt")
+	}
+	periods, err := s.ListClientServicePeriods(start, start.AddDate(0, 3, 0))
+	if err != nil || len(periods) != 0 {
+		t.Fatalf("rolled-back save left a service period: %+v, %v", periods, err)
+	}
+}
+
+func TestClientServicePeriodsSurviveRenewalAndClientRemoval(t *testing.T) {
+	s, req, target := clientConfigStoreFixture(t)
+	req.Changes, req.Expected = model.XUIClientConfigChanges{}, model.XUIClientConfigChanges{}
+	actor := model.XUIActionActor{Role: model.AdminRoleRoot, AccountID: 1, Username: "admin"}
+	firstStart := time.Date(2026, time.January, 17, 0, 0, 0, 0, model.BeijingLocation)
+	secondStart, secondEnd := firstStart.AddDate(0, 1, 0), firstStart.AddDate(0, 2, 0)
+	req.Billing.RevenueCycle = "month"
+	req.Billing.StartTime, req.Billing.ExpireTime = firstStart.UnixMilli(), secondStart.UnixMilli()
+	first, err := s.SaveXUIClientConfig("source", target, req, actor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.RequestID = "confirm-service-renewal"
+	req.PreviousBilling = &first.Billing
+	req.Billing.StartTime, req.Billing.ExpireTime = secondStart.UnixMilli(), secondEnd.UnixMilli()
+	req.Billing.RevenueAmount = 75
+	second, err := s.SaveXUIClientConfig("source", target, req, actor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SaveXUIClientConfig("source", target, req, actor); err != nil {
+		t.Fatal(err)
+	}
+	oldReq := req
+	oldReq.RequestID, oldReq.PreviousBilling, oldReq.Billing = "attempt-backdated-renewal", &second.Billing, first.Billing
+	if _, err := s.SaveXUIClientConfig("source", target, oldReq, actor); !errors.Is(err, ErrServicePeriodOverlap) {
+		t.Fatalf("replacing an earlier term returned %v", err)
+	}
+	if err := s.applyXUIClientDeleteConfig("source", map[string]any{"client_id": req.ClientID, "email": req.Email}); err != nil {
+		t.Fatal(err)
+	}
+	periods, err := s.ListClientServicePeriods(secondStart.AddDate(0, 0, -16), secondStart.AddDate(0, 0, 12))
+	if err != nil || len(periods) != 2 {
+		t.Fatalf("February should cover both service periods: %+v, %v", periods, err)
+	}
+	if periods[0].EndTime != periods[1].StartTime || periods[0].Charges[0].Amount != 63 || periods[1].Charges[0].Amount != 75 {
+		t.Fatalf("renewal changed its predecessor or duplicated a charge: %+v", periods)
+	}
+	periods, err = s.ListClientServicePeriods(secondEnd, secondEnd.AddDate(0, 1, 0))
+	if err != nil || len(periods) != 0 {
+		t.Fatalf("ended service reached a later month: %+v, %v", periods, err)
+	}
+}
+
+func TestClientServicePeriodMigrationAndPricing(t *testing.T) {
+	s, req, _ := clientConfigStoreFixture(t)
+	customer, err := s.CreateCustomer(model.CustomerAccountRequest{Username: "finance-customer", Password: "password123"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fee := 90.0
+	if _, err := s.CreateCustomerAssignment(customer.ID, model.CustomerAssignmentRequest{
+		AgentID: "source", InboundID: req.InboundID, InboundTag: req.InboundTag, ClientID: req.ClientID, ClientEmail: req.Email,
+		PriceMode: "override", RevenueAmount: &fee, RevenueCurrency: "CNY", RevenueCycle: "quarter",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Date(2026, time.January, 17, 0, 0, 0, 0, model.BeijingLocation)
+	end := start.AddDate(0, 1, 0)
+	billing := req.Billing
+	billing.ClientID, billing.InboundID, billing.InboundTag, billing.Email = req.ClientID, req.InboundID, req.InboundTag, req.Email
+	billing.RevenueCycle = "month"
+	billing.ExpireTime = end.UnixMilli()
+	if _, err := s.db.Exec(`UPDATE agents SET renewal_config_json = ? WHERE agent_id = 'source'`, mustJSON(model.VPSRenewalConfig{ClientBillings: []model.XUIClientBillingConfig{billing}})); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`DELETE FROM app_settings WHERE key = 'client_service_periods_seeded'`); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := s.seedClientServicePeriods(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	periods, err := s.ListClientServicePeriods(start, end)
+	if err != nil || len(periods) != 1 || periods[0].StartTime != start.UnixMilli() || len(periods[0].Charges) != 1 {
+		t.Fatalf("expected one dated migrated period: %+v, %v", periods, err)
+	}
+	charge := periods[0].Charges[0]
+	if !charge.Override || charge.Amount != 30 || charge.PriceAmount != 90 || charge.PriceCycle != "quarter" || charge.CustomerID != customer.ID {
+		t.Fatalf("incorrect monthly charge for quarterly customer override: %+v", charge)
 	}
 }
 

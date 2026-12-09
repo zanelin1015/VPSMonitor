@@ -1,12 +1,11 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Button, Card, Empty, Select, Space, Table, Tabs, Tag, Typography } from 'antd'
+import { useMemo, useState } from 'react'
+import { Button, Card, Empty, Input, Popover, Select, Space, Table, Tabs, Tag, Typography } from 'antd'
 import { EyeInvisibleOutlined, EyeOutlined } from '@ant-design/icons'
 import type { ColumnsType, TablePaginationConfig } from 'antd/es/table'
 
-import type { AreaManagerAdminView, ClientChainView, CustomerAdminView, DashboardAgentView, GlobalDashboardView } from '../types'
-import type { CurrencyCode, ExchangeRatesState, MonthlyFinanceCostDetail, MonthlyFinanceExcludedRevenueDetail, MonthlyFinancePaymentInfo, MonthlyFinanceRevenueDetail, MonthlyFinanceSummary } from '../lib/currency'
-import { buildMonthlyFinanceCostDetails, buildMonthlyFinanceExcludedRevenueDetails, buildMonthlyFinanceRevenueDetails, financeAssignmentMatchesRevenueRow, formatMoney } from '../lib/currency'
-import { fetchJSON } from '../lib/appHelpers'
+import type { GlobalDashboardView } from '../types'
+import type { CurrencyCode, ExchangeRatesState, MonthlyFinanceCostDetail, MonthlyFinancePaymentInfo, MonthlyFinanceRevenueDetail, MonthlyFinanceSummary } from '../lib/currency'
+import { formatMoney } from '../lib/currency'
 import { type AgentNetworkSummary, formatBytes, formatSpeed } from '../lib/traffic'
 import { readFinanceVisibilityPreference, writeFinanceVisibilityPreference } from '../lib/financeVisibility'
 import { listPagination } from '../lib/pagination'
@@ -20,7 +19,6 @@ const financeTablePagination: TablePaginationConfig = {
   position: ['topRight'],
   showTotal: (total) => `共 ${total} 条`,
 }
-
 type FinanceRevenueGroupRow = {
   key: string
   label: string
@@ -41,10 +39,8 @@ export function OverviewSummaryCard(props: {
   costCurrency: CurrencyCode
   currencyOptions: CurrencyCode[]
   monthlyFinance: MonthlyFinanceSummary
-  financeAgents: DashboardAgentView[]
-  financeChains: ClientChainView[]
-  financeCustomers: CustomerAdminView[]
-  financeAreaManagers: AreaManagerAdminView[]
+  financeMonth: string
+  onFinanceMonthChange?: (month: string) => void
   exchangeRates: ExchangeRatesState
   selectedTag: string
   compact?: boolean
@@ -63,10 +59,8 @@ export function OverviewSummaryCard(props: {
     costCurrency,
     currencyOptions,
     monthlyFinance,
-    financeAgents,
-    financeChains,
-    financeCustomers,
-    financeAreaManagers,
+    financeMonth,
+    onFinanceMonthChange,
     exchangeRates,
     selectedTag,
     compact,
@@ -77,29 +71,10 @@ export function OverviewSummaryCard(props: {
   const compactLayout = useCompactLayout() || Boolean(compact)
   const [financeDetailOpen, setFinanceDetailOpen] = useState(financePage)
   const [profitVisible, setProfitVisible] = useState(readFinanceVisibilityPreference)
-  const [customerRows, setCustomerRows] = useState<CustomerAdminView[]>([])
-  const [customerRowsLoading, setCustomerRowsLoading] = useState(false)
-  const effectiveCustomerRows = financeCustomers.length ? financeCustomers : customerRows
-  const costRows = useMemo(
-    () => buildMonthlyFinanceCostDetails(financeAgents, costCurrency, exchangeRates),
-    [costCurrency, exchangeRates, financeAgents],
-  )
-  const revenueRows = useMemo(
-    () => buildMonthlyFinanceRevenueDetails(financeAgents, financeChains, costCurrency, exchangeRates, effectiveCustomerRows, financeAreaManagers),
-    [costCurrency, effectiveCustomerRows, exchangeRates, financeAgents, financeAreaManagers, financeChains],
-  )
-  const excludedRevenueRows = useMemo(
-    () => buildMonthlyFinanceExcludedRevenueDetails(financeAgents, financeChains, costCurrency, exchangeRates, effectiveCustomerRows, financeAreaManagers),
-    [costCurrency, effectiveCustomerRows, exchangeRates, financeAgents, financeAreaManagers, financeChains],
-  )
-  const customerRevenueRows = useMemo(
-    () => buildCustomerRevenueRows(revenueRows, effectiveCustomerRows),
-    [effectiveCustomerRows, revenueRows],
-  )
-  const nodeRevenueRows = useMemo(
-    () => buildNodeRevenueRows(revenueRows),
-    [revenueRows],
-  )
+  const [financeTab, setFinanceTab] = useState('cost')
+  const { costRows, revenueRows } = monthlyFinance
+  const customerRevenueRows = useMemo(() => buildCustomerRevenueRows(revenueRows), [revenueRows])
+  const nodeRevenueRows = useMemo(() => buildNodeRevenueRows(revenueRows), [revenueRows])
 
   const toggleProfitVisibility = () => {
     setProfitVisible((visible) => {
@@ -108,33 +83,6 @@ export function OverviewSummaryCard(props: {
       return next
     })
   }
-
-  useEffect(() => {
-    if (restrictedView || !financeDetailOpen || effectiveCustomerRows.length || customerRowsLoading) {
-      return
-    }
-    let cancelled = false
-    setCustomerRowsLoading(true)
-    void fetchJSON<CustomerAdminView[]>('/api/v1/admin/customers')
-      .then((rows) => {
-        if (!cancelled) {
-          setCustomerRows(rows)
-        }
-      })
-      .catch(() => {
-        if (!cancelled) {
-          setCustomerRows([])
-        }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setCustomerRowsLoading(false)
-        }
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [customerRowsLoading, effectiveCustomerRows.length, financeDetailOpen, restrictedView])
 
   const costColumns: ColumnsType<MonthlyFinanceCostDetail> = [
     {
@@ -164,7 +112,7 @@ export function OverviewSummaryCard(props: {
       render: (cycle: MonthlyFinanceCostDetail['cycle']) => cycleLabel(cycle),
     },
     {
-      title: '本期缴费日',
+      title: '计划缴费日',
       key: 'payment',
       width: 160,
       render: (_, record) => renderPaymentInfo(record.payment),
@@ -174,7 +122,7 @@ export function OverviewSummaryCard(props: {
       key: 'monthlyAmount',
       width: 170,
       align: 'right',
-      render: (_, record) => renderMonthlyAmount(record.monthlyAmount, costCurrency, record.amount > 0),
+      render: (_, record) => renderMonthlyAmount(record, costCurrency, exchangeRates),
     },
   ]
   const revenueColumns: ColumnsType<MonthlyFinanceRevenueDetail> = [
@@ -185,8 +133,7 @@ export function OverviewSummaryCard(props: {
       render: (_, record) => (
         <Space direction="vertical" size={2}>
           <Text strong>{record.clientLabel}</Text>
-          <Text type="secondary">{record.clientRemark || record.inboundTag || '未备注'}</Text>
-          {record.source === 'billing' ? <Tag color="blue">仅收费配置</Tag> : null}
+          {record.customerName ? <Text type="secondary">{record.customerName}</Text> : null}
           {record.source === 'customer_override' ? <Tag color="gold">用户覆盖价</Tag> : null}
           {record.source === 'area_account' ? <Tag color="gold">区域账号收入</Tag> : null}
         </Space>
@@ -224,28 +171,23 @@ export function OverviewSummaryCard(props: {
       render: (cycle: MonthlyFinanceRevenueDetail['cycle']) => cycleLabel(cycle),
     },
     {
-      title: '本期收费日',
-      key: 'payment',
-      width: 160,
-      render: (_, record) => renderPaymentInfo(record.payment),
+      title: '服务期（北京时间）',
+      key: 'period',
+      width: 195,
+      render: (_, record) => record.startTime && record.endTime ? (
+        <Space direction="vertical" size={0}>
+          <Text>{formatFinanceTime(record.startTime)} 起</Text>
+          <Text type="secondary">{formatFinanceTime(record.endTime)} 截止</Text>
+        </Space>
+      ) : <Text type="secondary">按区域收费周期</Text>,
     },
     {
       title: `折算月收入 (${costCurrency})`,
       key: 'monthlyAmount',
       width: 170,
       align: 'right',
-      render: (_, record) => renderMonthlyAmount(record.monthlyAmount, costCurrency, record.amount > 0),
+      render: (_, record) => renderMonthlyAmount(record, costCurrency, exchangeRates),
     },
-  ]
-  const excludedRevenueColumns: ColumnsType<MonthlyFinanceExcludedRevenueDetail> = [
-    {
-      title: '未计原因',
-      dataIndex: 'reason',
-      key: 'reason',
-      width: 150,
-      render: (reason: MonthlyFinanceExcludedRevenueDetail['reason']) => <Tag color={reason === 'client_disabled' ? 'default' : 'orange'}>{excludedRevenueReasonLabel(reason)}</Tag>,
-    },
-    ...(revenueColumns as unknown as ColumnsType<MonthlyFinanceExcludedRevenueDetail>),
   ]
   const revenueGroupColumns: ColumnsType<FinanceRevenueGroupRow> = [
     {
@@ -401,80 +343,59 @@ export function OverviewSummaryCard(props: {
                   ? `营收 ${formatMoney(monthlyFinance.revenueTotal, costCurrency)} · 花销 ${formatMoney(monthlyFinance.costTotal, costCurrency)}`
                   : monthlyFinance.error || '财务数据加载中'}
               </div>
-              {monthlyFinance.available && (monthlyFinance.missingCostCount || monthlyFinance.excludedRevenueCount || monthlyFinance.missingRevenueCount) ? (
-                <div className="overview-stat-foot">
-                  {monthlyFinance.missingCostCount ? `未录成本 ${monthlyFinance.missingCostCount}` : ''}
-                  {monthlyFinance.missingCostCount && monthlyFinance.excludedRevenueCount ? ' · ' : ''}
-                  {monthlyFinance.excludedRevenueCount ? `未计收入 ${monthlyFinance.excludedRevenueCount}` : ''}
-                  {(monthlyFinance.missingCostCount || monthlyFinance.excludedRevenueCount) && monthlyFinance.missingRevenueCount ? ' · ' : ''}
-                  {monthlyFinance.missingRevenueCount ? `汇率缺失 ${monthlyFinance.missingRevenueCount}` : ''}
-                </div>
+              {monthlyFinance.missingRateCount > 0 ? (
+                <div className="overview-stat-foot">汇率缺失 {monthlyFinance.missingRateCount} 项，合计待补全</div>
               ) : null}
               {monthlyFinance.error && monthlyFinance.available ? <div className="overview-stat-foot">财务账号数据未刷新：{monthlyFinance.error}</div> : null}
               {exchangeRates.error ? <div className="overview-stat-foot">汇率提示：{exchangeRates.error}</div> : null}
             </section> : null}
           </div> : null}
-          {!restrictedView && (financeDetailOpen || financePage) && monthlyFinance.available ? (
+          {!restrictedView && (financeDetailOpen || financePage) ? (
             <div className="finance-detail-panel">
               <div className="finance-detail-head">
-                <Text strong>财务月览明细</Text>
-                {!financePage ? <Button size="small" onClick={() => setFinanceDetailOpen(false)}>收起</Button> : null}
+                <div>
+                  <Text strong>财务月览明细</Text>
+                  <Text type="secondary">{financeMonth} · {selectedTag || '全部标签'} · {costCurrency}</Text>
+                </div>
+                <Space wrap>
+                  {onFinanceMonthChange ? <Input key={financeMonth} aria-label="财务月份" type="month" defaultValue={financeMonth}
+                    onChange={(event) => {
+                      if (/^[0-9]{4}-(0[1-9]|1[0-2])$/.test(event.target.value)) onFinanceMonthChange(event.target.value)
+                    }} /> : null}
+                  {financePage ? <Select aria-label="财务币种" value={costCurrency}
+                    options={currencyOptions.map((currency) => ({ value: currency, label: currency }))}
+                    onChange={onCostCurrencyChange} /> : <Button size="small" onClick={() => setFinanceDetailOpen(false)}>收起</Button>}
+                </Space>
               </div>
-              <div className="finance-detail-summary">
-                <div>
-                  <span>月利润</span>
-                  <strong className={monthlyFinance.profitTotal >= 0 ? 'finance-positive' : 'finance-negative'}>{formatMoney(monthlyFinance.profitTotal, costCurrency)}</strong>
+              {monthlyFinance.available ? <>
+                <div className="finance-detail-summary">
+                  <div>
+                    <span>本月服务收入</span>
+                    <Button type="link" className="finance-summary-link" onClick={() => setFinanceTab('revenue')}>
+                      <strong>{formatMoney(monthlyFinance.revenueTotal, costCurrency)}</strong>
+                    </Button>
+                  </div>
+                  <div>
+                    <span>本月固定 VPS 成本</span>
+                    <Button type="link" className="finance-summary-link" onClick={() => setFinanceTab('cost')}>
+                      <strong>{formatMoney(monthlyFinance.costTotal, costCurrency)}</strong>
+                    </Button>
+                  </div>
+                  <div>
+                    <span>本月经营利润</span>
+                    <strong className={monthlyFinance.profitTotal >= 0 ? 'finance-positive' : 'finance-negative'}>{formatMoney(monthlyFinance.profitTotal, costCurrency)}</strong>
+                  </div>
                 </div>
-                <div>
-                  <span>月收入</span>
-                  <strong>{formatMoney(monthlyFinance.revenueTotal, costCurrency)}</strong>
-                </div>
-                <div>
-                  <span>月成本</span>
-                  <strong>{formatMoney(monthlyFinance.costTotal, costCurrency)}</strong>
-                </div>
-                <div>
-                  <span>范围</span>
-                  <strong>{selectedTag || '全部标签'}</strong>
-                </div>
-                <div>
-                  <span>未录成本</span>
-                  <strong>{monthlyFinance.missingCostCount}</strong>
-                </div>
-                <div>
-                  <span>未计收入</span>
-                  <strong>{monthlyFinance.excludedRevenueCount}</strong>
-                </div>
-              </div>
-              <Tabs
-                items={[
-                  {
-                    key: 'cost',
-                    label: `成本 · Client VPS ${costRows.length}`,
-                    children: renderFinanceRows(costColumns, costRows, (record) => record.key, false, 880),
-                  },
-                  {
-                    key: 'revenue',
-                    label: `收入 · 用户/区域 ${revenueRows.length}`,
-                    children: renderFinanceRows(revenueColumns, revenueRows, (record) => record.key, false, 1120),
-                  },
-                  {
-                    key: 'revenue-excluded',
-                    label: `未计收入 ${excludedRevenueRows.length}`,
-                    children: renderFinanceRows(excludedRevenueColumns, excludedRevenueRows, (record) => record.key, false, 1260),
-                  },
-                  {
-                    key: 'revenue-customer',
-                    label: `收入 · 用户 ${customerRevenueRows.length}`,
-                    children: renderFinanceRows(revenueGroupColumns, customerRevenueRows, (record) => record.key, customerRowsLoading, 620),
-                  },
-                  {
-                    key: 'revenue-node',
-                    label: `收入 · 节点 ${nodeRevenueRows.length}`,
-                    children: renderFinanceRows(nodeRevenueColumns, nodeRevenueRows, (record) => record.key, false, 880),
-                  },
-                ]}
-              />
+                <Text type="secondary">服务收入 − 固定成本 = 经营利润</Text>
+                {monthlyFinance.missingRateCount ? <div><Text type="warning">{monthlyFinance.missingRateCount} 项汇率缺失，当前合计待补全</Text></div> : null}
+                {monthlyFinance.error || exchangeRates.error ? <div><Text type="warning">{[monthlyFinance.error, exchangeRates.error].filter(Boolean).join(' · ')}</Text></div> : null}
+                <Tabs activeKey={financeTab} onChange={setFinanceTab} items={[
+                  { key: 'cost', label: `成本明细 ${costRows.length}`, children: renderFinanceRows(costColumns, costRows, (row) => row.key, false, 880) },
+                  { key: 'revenue', label: `收入明细 ${revenueRows.length}`, children: renderFinanceRows(revenueColumns, revenueRows, (row) => row.key, false, 1120) },
+                  { key: 'revenue-customer', label: '按用户汇总', children: renderFinanceRows(revenueGroupColumns, customerRevenueRows, (row) => row.key, false, 620) },
+                  { key: 'revenue-node', label: '按节点汇总', children: renderFinanceRows(nodeRevenueColumns, nodeRevenueRows, (row) => row.key, false, 880) },
+                ]} />
+              </> : <Empty description={monthlyFinance.error || '财务数据加载中'} />}
             </div>
           ) : null}
         </>
@@ -499,75 +420,20 @@ function cycleLabel(cycle?: string): string {
   }
 }
 
-function buildCustomerRevenueRows(revenueRows: MonthlyFinanceRevenueDetail[], customers: CustomerAdminView[]): FinanceRevenueGroupRow[] {
+function buildCustomerRevenueRows(revenueRows: MonthlyFinanceRevenueDetail[]): FinanceRevenueGroupRow[] {
   const groups = new Map<string, FinanceRevenueGroupRow>()
   for (const row of revenueRows) {
-    const amount = row.monthlyAmount || 0
-    if (amount <= 0) {
-      continue
+    if (row.monthlyAmount === null) continue
+    const key = row.source === 'area_account' ? row.key : String(row.customerID || row.customerName || 'unassigned')
+    const group = groups.get(key) || {
+      key,
+      label: row.customerName || '未分配用户',
+      detail: row.source === 'area_account' ? '区域账号收入' : '',
+      clients: [], count: 0, monthlyAmount: 0,
     }
-    if (row.source === 'area_account') {
-      const current = groups.get(row.key) || {
-        key: row.key,
-        label: row.clientLabel,
-        detail: row.clientRemark || '区域账号收入',
-        clients: [],
-        count: 0,
-        monthlyAmount: 0,
-      }
-      current.count += 1
-      current.monthlyAmount += amount
-      groups.set(row.key, current)
-      continue
-    }
-    const matchedCustomers = customers.filter((customer) => (
-      customer.enabled && (customer.assignments || []).some((assignment) => assignment.enabled && financeAssignmentMatchesRevenueRow(assignment, row))
-    ))
-    if (!matchedCustomers.length) {
-      const key = 'unassigned'
-      const current = groups.get(key) || {
-        key,
-        label: '未分配用户',
-        detail: '收费已设置，但没有匹配的用户分配',
-        clients: [],
-        count: 0,
-        monthlyAmount: 0,
-      }
-      current.count += 1
-      current.monthlyAmount += amount
-      groups.set(key, current)
-      continue
-    }
-    if (matchedCustomers.length > 1) {
-      const customerNames = matchedCustomers.map((customer) => customer.display_name || customer.username).sort()
-      const key = `overlap:${matchedCustomers.map((customer) => customer.id).sort((left, right) => left - right).join(',')}`
-      const current = groups.get(key) || {
-        key,
-        label: '重复授权',
-        detail: customerNames.join('、'),
-        clients: [],
-        count: 0,
-        monthlyAmount: 0,
-      }
-      current.count += 1
-      current.monthlyAmount += amount
-      groups.set(key, current)
-      continue
-    }
-    for (const customer of matchedCustomers) {
-      const key = String(customer.id)
-      const current = groups.get(key) || {
-        key,
-        label: customer.display_name || customer.username,
-        detail: customer.username,
-        clients: [],
-        count: 0,
-        monthlyAmount: 0,
-      }
-      current.count += 1
-      current.monthlyAmount += amount
-      groups.set(key, current)
-    }
+    group.count += 1
+    group.monthlyAmount += row.monthlyAmount
+    groups.set(key, group)
   }
   return [...groups.values()].sort((left, right) => right.monthlyAmount - left.monthlyAmount)
 }
@@ -581,14 +447,12 @@ function buildNodeRevenueRows(revenueRows: MonthlyFinanceRevenueDetail[]): Finan
     }
     const nodeLabel = row.nodeLabel || row.inboundTag || (row.inboundID ? `Inbound #${row.inboundID}` : '未指定入站')
     const nodeDetail = [row.inboundTag || (row.inboundID ? `Inbound #${row.inboundID}` : ''), row.agentName].filter(Boolean).join(' · ')
-    const clientLabel = row.clientRemark && row.clientEmail
-      ? `${row.clientRemark} / ${row.clientEmail}`
-      : row.clientRemark || row.clientEmail || row.clientLabel
+    const clientLabel = row.clientLabel
     const key = `${row.agentID}\u0000${row.inboundID}\u0000${row.inboundTag}`
     const current = groups.get(key) || {
       key,
       label: nodeLabel,
-      detail: row.nodeDetail ? `${nodeDetail} · ${row.nodeDetail}` : nodeDetail,
+      detail: nodeDetail,
       clients: [],
       count: 0,
       monthlyAmount: 0,
@@ -603,11 +467,37 @@ function buildNodeRevenueRows(revenueRows: MonthlyFinanceRevenueDetail[]): Finan
   return [...groups.values()].sort((left, right) => right.monthlyAmount - left.monthlyAmount)
 }
 
-function renderMonthlyAmount(amount: number | null, currency: CurrencyCode, hasSourceAmount: boolean) {
-  if (amount !== null) {
-    return <Text strong>{formatMoney(amount, currency)}</Text>
-  }
-  return hasSourceAmount ? <Tag color="orange">汇率缺失</Tag> : <Tag>未设置</Tag>
+const serviceTimestamp = new Intl.DateTimeFormat('sv-SE', {
+  timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+})
+
+function formatFinanceTime(value: number): string {
+  return serviceTimestamp.format(value).replace(/:00$/, '')
+}
+
+function renderMonthlyAmount(row: MonthlyFinanceCostDetail | MonthlyFinanceRevenueDetail, currency: CurrencyCode, exchangeRates: ExchangeRatesState) {
+  const { calculation } = row
+  const { cycleMonths, rate, serviceDays, periodDays, sourceMonthlyAmount, roundingAdjustment } = calculation
+  const number = (value: number) => value.toLocaleString('zh-CN', { maximumFractionDigits: 8, useGrouping: false })
+  const fraction = serviceDays !== undefined && periodDays !== undefined
+    ? `× ${number(serviceDays)} 天 ÷ ${number(periodDays)} 天`
+    : `÷ ${cycleMonths} 个月`
+  return <Popover trigger="click" title="金额怎么算" content={<Space direction="vertical" size={4}>
+    {'priceCycle' in row && row.priceCycle && row.priceAmount !== undefined ? (
+      <Text type="secondary">覆盖价 {formatMoney(row.priceAmount, row.currency)} / {cycleLabel(row.priceCycle)}，折成本期 {formatMoney(row.amount, row.currency)}</Text>
+    ) : null}
+    {'calculatedFrom' in row && row.calculatedFrom !== undefined && row.calculatedUntil !== undefined ? (
+      <Text type="secondary">本月覆盖 {formatFinanceTime(row.calculatedFrom)} 至 {formatFinanceTime(row.calculatedUntil)}（截止）</Text>
+    ) : null}
+    <Text>{formatMoney(row.amount, row.currency)} {fraction} = {formatMoney(sourceMonthlyAmount, row.currency)}{roundingAdjustment ? '（含分摊尾差）' : ''}</Text>
+    {row.currency !== currency && (rate === null ? <Text type="warning">当前缺少 {row.currency} → {currency} 汇率</Text> : <>
+      <Text>{row.currency} → {currency} × {number(rate)} = {formatMoney(row.monthlyAmount ?? 0, currency)}</Text>
+      {exchangeRates.date || exchangeRates.error ? <Text type="secondary">{[exchangeRates.date, exchangeRates.error].filter(Boolean).join(' · ')}</Text> : null}
+    </>)}
+  </Space>}>
+    <Button type="link" size="small" className="finance-summary-link">{row.monthlyAmount === null ? '汇率缺失' : formatMoney(row.monthlyAmount, currency)}</Button>
+  </Popover>
 }
 
 function renderPaymentInfo(payment: MonthlyFinancePaymentInfo | null) {
@@ -622,25 +512,4 @@ function renderPaymentInfo(payment: MonthlyFinancePaymentInfo | null) {
       <Tag color={color}>{label}</Tag>
     </Space>
   )
-}
-
-function excludedRevenueReasonLabel(reason: MonthlyFinanceExcludedRevenueDetail['reason']): string {
-  switch (reason) {
-    case 'client_disabled':
-      return '客户端已停用'
-    case 'node_disabled':
-      return '节点已关闭'
-    case 'client_not_found':
-      return '客户端不存在'
-    case 'client_state_unavailable':
-      return '状态尚未同步'
-    case 'duplicate_billing':
-      return '收费配置重复'
-    case 'ambiguous_client':
-      return '匹配到多个客户端'
-    case 'outside_billing_period':
-      return '不在本月收费周期'
-    default:
-      return '未计入'
-  }
 }

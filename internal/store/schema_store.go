@@ -23,5 +23,8 @@ func (s *SQLiteStore) init() error {
 	if err := s.createSchemaIndexes(); err != nil {
 		return err
 	}
+	if err := s.seedClientServicePeriods(); err != nil {
+		return fmt.Errorf("seed client service periods: %w", err)
+	}
 	return s.retireLegacySettings()
 }

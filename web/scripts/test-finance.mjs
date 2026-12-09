@@ -18,162 +18,63 @@ const transpiled = ts.transpileModule(source, {
 const dir = await mkdtemp(join(tmpdir(), 'vpsmonitor-finance-'))
 try {
   await writeFile(join(dir, 'currency.mjs'), transpiled, 'utf8')
-  const {
-    summarizeMonthlyFinance,
-    buildMonthlyFinanceExcludedRevenueDetails,
-    buildMonthlyFinanceRevenueDetails,
-    formatMoney,
-    scopeAreaManagersToAgents,
-  } = await import(`file://${join(dir, 'currency.mjs')}`)
+  const { summarizeMonthlyFinance, currentFinanceMonth, formatMoney, scopeAreaManagersToAgents } = await import(`file://${join(dir, 'currency.mjs')}`)
+  const exchangeRates = { base: 'USD', date: '2026-06-18', rates: { USD: 1, CNY: 7, EUR: 0.9 }, loading: false, error: '' }
+  const agent = {
+    agent_id: 'a', agent_name: 'Offline VPS', tags: ['hk'], summary: {},
+    renewal: { cost_amount: 120, cost_currency: 'CNY', cost_cycle: 'year', auto_renew: false },
+    finance_clients: [{ client_id: 'alice', inbound_id: 1, inbound_tag: 'node-a', email: 'alice', enabled: false, node_enabled: false }],
+  }
+  const monthly = period(1, '2026-01-17', '2026-02-17', 310)
+  const quarter = period(2, '2026-01-17', '2026-04-17', 900, 'quarter')
+  const renewal = period(3, '2026-02-17', '2026-03-17', 280)
+  const summarize = (month, periods, currency = 'CNY', rates = exchangeRates, managers = []) =>
+    summarizeMonthlyFinance([agent], periods, currency, rates, managers, month)
 
-  const exchangeRates = { base: 'USD', date: '2026-06-18', rates: { USD: 1, USDT: 1, CNY: 0.14 }, loading: false, error: '' }
-  const agents = [
-    agent('a', 10, [{ inbound_id: 1, inbound_tag: 'node-a', email: 'user-a', revenue_amount: 5, revenue_currency: 'USDT', revenue_cycle: 'month' }]),
-    agent('b', 20, [{ inbound_id: 2, inbound_tag: 'node-b', email: 'unassigned-b', revenue_amount: 12, revenue_currency: 'USDT', revenue_cycle: 'month' }]),
-    agent('c', 30, [{ inbound_id: 3, inbound_tag: 'node-c', email: 'area-c', revenue_amount: 100, revenue_currency: 'USDT', revenue_cycle: 'month' }]),
-  ]
-  const chains = [
-    chain('a', 'node-a', 'user-a', 1),
-    chain('b', 'node-b', 'unassigned-b', 2),
-    chain('c', 'node-c', 'area-c', 3),
-  ]
-  const customers = [
-    customer(1, 'admin', 1, [{ agent_id: 'a', inbound_id: 1, inbound_tag: 'node-a', client_email: 'user-a' }]),
-    customer(2, 'area_manager', 7, [{ agent_id: 'c', inbound_id: 3, inbound_tag: 'node-c', client_email: 'area-c' }]),
-  ]
+  for (const timezone of ['UTC', 'Asia/Shanghai', 'America/New_York']) {
+    process.env.TZ = timezone
+    assert.equal(currentFinanceMonth(timestamp('2026-02-01')), '2026-02')
+    assert.deepEqual(['01', '02', '03'].map(m => summarize(`2026-${m}`, [monthly]).revenueTotal), [150, 160, 0],
+      'a closed client keeps the income accrued before its February 17 cutoff')
+    assert.deepEqual(['01', '02', '03', '04', '05'].map(m => summarize(`2026-${m}`, [quarter]).revenueTotal), [150, 280, 310, 160, 0],
+      'the quarter is allocated across exactly the four calendar months it overlaps')
+    const both = summarize('2026-02', [monthly, renewal])
+    assert.deepEqual(both.revenueRows.map(row => [row.key, row.monthlyAmount, row.calculation.serviceDays]), [
+      ['period:1:0', 160, 16], ['period:3:0', 120, 12],
+    ], 'a renewal at midnight neither overlaps the old term nor drops its last day')
+    assert.equal(both.costTotal, 10, 'an offline VPS still bears its fixed monthly cost')
+    assert.equal(both.profitTotal, 270)
+  }
 
-  const areaManagersWithAccountBilling = [areaManager(7, true, 100, 'USDT', 'quarter')]
-  const summaryWithAreaBilling = summarizeMonthlyFinance(agents, chains, 'USD', exchangeRates, customers, areaManagersWithAccountBilling)
-  approx(summaryWithAreaBilling.costTotal, 60, 'all VPS costs are included')
-  approx(summaryWithAreaBilling.revenueTotal, 50.3333333333, 'single-user, unassigned, and area-account revenues are included without duplicated area nodes')
-  approx(summaryWithAreaBilling.profitTotal, -9.6666666667, 'profit is all revenue minus all VPS costs')
+  const halfDay = period(4, '2026-02-01', '2026-02-01T12:00:00', 3)
+  const partial = summarize('2026-02', [halfDay]).revenueRows[0]
+  assert.equal(partial.calculation.periodDays, 0.5)
+  assert.equal(partial.monthlyAmount, 3, 'a precise cutoff preserves the fractions of a service day')
+  const small = period(5, '2026-01-30', '2026-04-01', 0.01, 'quarter')
+  assert.equal(['01', '02', '03'].reduce((total, m) => total + summarize(`2026-${m}`, [small]).revenueTotal, 0), 0.01,
+    'rounded monthly allocations always add back to the original charge')
 
-  const rowsWithAreaBilling = buildMonthlyFinanceRevenueDetails(agents, chains, 'USD', exchangeRates, customers, areaManagersWithAccountBilling)
-  assert.deepEqual(rowsWithAreaBilling.map((row) => row.source).sort(), ['area_account', 'client', 'client'])
-  assert(rowsWithAreaBilling.some((row) => row.clientEmail === 'unassigned-b'), 'unassigned charged node should stay in admin revenue')
-  assert(!rowsWithAreaBilling.some((row) => row.clientEmail === 'area-c'), 'area-owned node should not duplicate account-level area revenue')
+  const usd = summarize('2026-01', [monthly], 'USD')
+  assert.equal(usd.revenueRows[0].calculation.rate, 1 / 7)
+  assert.equal(usd.revenueTotal, 21.43, 'the amount displayed in details reconciles to the total')
+  assert.equal(usd.costTotal, 1.43)
+  assert.equal(usd.profitTotal, 20)
+  const missing = summarize('2026-01', [monthly], 'CAD')
+  assert.equal(missing.missingRateCount, 2)
+  assert.equal(missing.revenueRows[0].monthlyAmount, null)
 
-
-  const summaryWithoutChains = summarizeMonthlyFinance(agents, [], 'USD', exchangeRates, customers, areaManagersWithAccountBilling)
-  approx(summaryWithoutChains.revenueTotal, 50.3333333333, 'embedded finance client states keep lightweight dashboard revenue complete')
-  const rowsWithoutChains = buildMonthlyFinanceRevenueDetails(agents, [], 'USD', exchangeRates, customers, areaManagersWithAccountBilling)
-  assert(rowsWithoutChains.some((row) => row.source === 'client' && row.clientEmail === 'user-a'), 'ordinary billing should be verified from embedded client state')
-  assert(rowsWithoutChains.some((row) => row.source === 'client' && row.clientEmail === 'unassigned-b'), 'unassigned billing should be verified from embedded client state')
-  assert(!rowsWithoutChains.some((row) => row.clientEmail === 'area-c'), 'area-owned billing should still be skipped when account-level area billing is enabled')
-
-  const areaManagersWithoutAccountBilling = [areaManager(7, false, 100, 'USDT', 'quarter')]
-  const summaryWithoutAreaBilling = summarizeMonthlyFinance(agents, chains, 'USD', exchangeRates, customers, areaManagersWithoutAccountBilling)
-  approx(summaryWithoutAreaBilling.revenueTotal, 117, 'area-owned node revenue is counted when account-level area billing is disabled')
-
-  const overrideAgent = agent('override', 0, [{
-    client_id: 'client-uuid-1', inbound_id: 10, inbound_tag: 'override-node', email: 'actual-client', revenue_amount: 5, revenue_currency: 'USDT', revenue_cycle: 'month',
-  }], [{
-    client_id: 'client-uuid-1', inbound_id: 10, inbound_tag: 'override-node', inbound_remark: 'override-node', email: 'actual-client', comment: 'Actual Client', enabled: true, node_enabled: true,
-  }])
-  const overrideCustomer = customer(10, 'admin', 1, [{
-    agent_id: 'override', inbound_id: 10, inbound_tag: 'override-node', client_id: 'client-uuid-1', client_email: 'actual-client', price_mode: 'override', revenue_amount: 30, revenue_currency: 'USDT', revenue_cycle: 'quarter',
-  }])
-  const overrideRows = buildMonthlyFinanceRevenueDetails([overrideAgent], [], 'USD', exchangeRates, [overrideCustomer])
-  assert.equal(overrideRows.length, 1, 'customer override replaces the node default price')
-  assert.equal(overrideRows[0].source, 'customer_override', 'customer override is labeled in finance details')
-  approx(overrideRows[0].monthlyAmount, 10, 'quarterly customer override is converted to its monthly revenue')
-
-  const scopedManagers = [
-    areaManager(7, true, 100, 'USDT', 'quarter', ['c']),
-    areaManager(8, true, 60, 'USDT', 'month', ['outside']),
-  ]
-  assert.deepEqual(
-    scopeAreaManagersToAgents(scopedManagers, [agents[2]], true).map((manager) => manager.id),
-    [7],
-    'tag-scoped finance only includes area managers assigned to an agent in scope',
-  )
-  assert.equal(
-    scopeAreaManagersToAgents(scopedManagers, [agents[2]], false).length,
-    2,
-    'global finance keeps every billed area manager',
-  )
-
-  const statusBillings = [
-    { inbound_id: 1, inbound_tag: 'node-1', email: 'active', revenue_amount: 10, revenue_currency: 'USDT', revenue_cycle: 'month', start_time: monthTimestamp(0, 15), expire_time: cycleExpiry(monthTimestamp(0, 15), 1) },
-    { inbound_id: 1, inbound_tag: 'node-1', email: 'disabled', revenue_amount: 20, revenue_currency: 'USDT', revenue_cycle: 'month' },
-    { inbound_id: 1, inbound_tag: 'node-1', email: 'missing', revenue_amount: 30, revenue_currency: 'USDT', revenue_cycle: 'month' },
-    { inbound_id: 1, inbound_tag: 'node-1', email: 'shared', revenue_amount: 15, revenue_currency: 'USDT', revenue_cycle: 'month' },
-    { inbound_id: 3, inbound_tag: 'node-3', email: 'closed-node', revenue_amount: 40, revenue_currency: 'USDT', revenue_cycle: 'month' },
-  ]
-  const statusClients = [
-    financeClient(1, 'node-1', 'active', true),
-    financeClient(1, 'node-1', 'disabled', false),
-    financeClient(1, 'node-1', 'shared', true),
-    financeClient(2, 'node-2', 'shared', true),
-    financeClient(3, 'node-3', 'closed-node', true, false),
-  ]
-  const statusAgent = agent('status', 0, statusBillings, statusClients)
-  const statusChains = statusClients.map((client) => chain('status', client.inbound_tag, client.email, client.inbound_id, client.enabled, client.node_enabled))
-  const lightweightStatus = summarizeMonthlyFinance([statusAgent], [], 'USD', exchangeRates)
-  const topologyStatus = summarizeMonthlyFinance([statusAgent], statusChains, 'USD', exchangeRates)
-  approx(lightweightStatus.revenueTotal, 25, 'only enabled, exact client matches are counted')
-  approx(topologyStatus.revenueTotal, 25, 'opening topology does not change finance totals')
-  assert.equal(lightweightStatus.excludedRevenueCount, 2, 'missing clients are hidden while actionable exclusions remain')
-  assert.deepEqual(
-    buildMonthlyFinanceExcludedRevenueDetails([statusAgent], [], 'USD', exchangeRates).map((row) => row.reason).sort(),
-    ['client_disabled', 'node_disabled'],
-    'excluded revenue keeps actionable disabled clients and closed nodes',
-  )
-  const activeRow = buildMonthlyFinanceRevenueDetails([statusAgent], [], 'USD', exchangeRates).find((row) => row.clientEmail === 'active')
-  assert(activeRow?.payment?.date.endsWith('-15'), 'client payment date follows billing start day')
-
-  const duplicateBillingAgent = agent('duplicate', 0, [statusBillings[0], { ...statusBillings[0] }], [financeClient(1, 'node-1', 'active', true)])
-  const duplicateSummary = summarizeMonthlyFinance([duplicateBillingAgent], [], 'USD', exchangeRates)
-  approx(duplicateSummary.revenueTotal, 10, 'duplicate billing records are counted once')
-  assert.equal(duplicateSummary.excludedRevenueCount, 1, 'duplicate billing is visible as excluded revenue')
-
-  const sharedAgent = agent('shared', 0, [
-    { inbound_id: 1, inbound_tag: 'node-1', email: 'same-email', revenue_amount: 100, revenue_currency: 'USDT', revenue_cycle: 'month' },
-    { inbound_id: 2, inbound_tag: 'node-2', email: 'same-email', revenue_amount: 50, revenue_currency: 'USDT', revenue_cycle: 'month' },
-  ], [
-    financeClient(1, 'node-1', 'same-email', true),
-    financeClient(2, 'node-2', 'same-email', true),
-  ])
-  const areaOwnedCustomer = customer(9, 'area_manager', 7, [{ agent_id: 'shared', inbound_id: 1, inbound_tag: 'node-1', client_email: 'same-email' }])
-  const strictOwnershipSummary = summarizeMonthlyFinance([sharedAgent], [], 'USD', exchangeRates, [areaOwnedCustomer], [areaManager(7, true, 30, 'USDT', 'month')])
-  approx(strictOwnershipSummary.revenueTotal, 80, 'same email on another inbound keeps its independent revenue')
-  areaOwnedCustomer.assignments[0].enabled = false
-  const disabledAssignmentSummary = summarizeMonthlyFinance([sharedAgent], [], 'USD', exchangeRates, [areaOwnedCustomer], [areaManager(7, true, 30, 'USDT', 'month')])
-  approx(disabledAssignmentSummary.revenueTotal, 180, 'disabled assignments do not suppress node revenue')
-
-  const legacyAgent = { ...statusAgent }
-  delete legacyAgent.finance_clients
-  const legacyLightweight = summarizeMonthlyFinance([legacyAgent], [], 'USD', exchangeRates)
-  approx(legacyLightweight.revenueTotal, 0, 'unknown client state is never guessed from billing configuration')
-  assert.equal(legacyLightweight.excludedRevenueCount, 5, 'unknown client state is reported instead of counted')
-  const legacyTopology = summarizeMonthlyFinance([legacyAgent], statusChains, 'USD', exchangeRates)
-  approx(legacyTopology.revenueTotal, 25, 'older servers can verify revenue after topology is available')
-
-  const unavailableAgent = { ...statusAgent, finance_clients: [], finance_clients_ready: false }
-  const unavailableRows = buildMonthlyFinanceExcludedRevenueDetails([unavailableAgent], [], 'USD', exchangeRates)
-  assert(unavailableRows.every((row) => row.reason === 'client_state_unavailable'), 'failed x-ui collection reports unavailable state instead of deleted clients')
-
-  const coveredQuarterStart = monthTimestamp(-2, 5)
-  const coveredSemiannualStart = monthTimestamp(-5, 5)
-  const finishedQuarterStart = monthTimestamp(-3, 5)
-  const futureMonthStart = monthTimestamp(1, 5)
-  const periodBillings = [
-    { inbound_id: 1, inbound_tag: 'period', email: 'covered-quarter', revenue_amount: 300, revenue_currency: 'USDT', revenue_cycle: 'quarter', start_time: coveredQuarterStart, expire_time: cycleExpiry(coveredQuarterStart, 3) },
-    { inbound_id: 1, inbound_tag: 'period', email: 'covered-semiannual', revenue_amount: 600, revenue_currency: 'USDT', revenue_cycle: 'semiannual', start_time: coveredSemiannualStart, expire_time: cycleExpiry(coveredSemiannualStart, 6) },
-    { inbound_id: 1, inbound_tag: 'period', email: 'finished-quarter', revenue_amount: 300, revenue_currency: 'USDT', revenue_cycle: 'quarter', start_time: finishedQuarterStart, expire_time: cycleExpiry(finishedQuarterStart, 3) },
-    { inbound_id: 1, inbound_tag: 'period', email: 'renewed-quarter', revenue_amount: 600, revenue_currency: 'USDT', revenue_cycle: 'quarter', start_time: finishedQuarterStart, expire_time: cycleExpiry(finishedQuarterStart, 6) },
-    { inbound_id: 1, inbound_tag: 'period', email: 'future-month', revenue_amount: 90, revenue_currency: 'USDT', revenue_cycle: 'month', start_time: futureMonthStart, expire_time: cycleExpiry(futureMonthStart, 1) },
-  ]
-  const periodAgent = agent('period', 0, periodBillings, periodBillings.map((billing) => financeClient(1, 'period', billing.email, true)))
-  const periodSummary = summarizeMonthlyFinance([periodAgent], [], 'USD', exchangeRates)
-  approx(periodSummary.revenueTotal, 400, 'quarterly and semiannual revenue is spread only across covered calendar months')
-  assert.equal(periodSummary.excludedRevenueCount, 2, 'finished and future billing periods are excluded from the current month')
-  assert.deepEqual(
-    buildMonthlyFinanceExcludedRevenueDetails([periodAgent], [], 'USD', exchangeRates).map((row) => row.reason),
-    ['outside_billing_period', 'outside_billing_period'],
-    'out-of-period revenue is explained in finance details',
-  )
-
+  const managers = [areaManager(7, 'a'), areaManager(8, 'outside')]
+  assert.deepEqual(scopeAreaManagersToAgents(managers, [agent], true).map(manager => manager.id), [7])
+  assert.equal(scopeAreaManagersToAgents(managers, [agent], false).length, 2)
+  const coveredByArea = { ...monthly, charges: [] }
+  const withArea = summarize('2026-01', [coveredByArea], 'CNY', exchangeRates, [managers[0]])
+  assert.equal(withArea.revenueTotal, 30, 'a covered client is not added to the area account charge')
+  assert.equal(withArea.revenueRows[0].source, 'area_account')
+  const pricedByCustomer = { ...monthly, charges: [{ amount: 620, currency: 'CNY', customer_id: 42, customer_name: 'Alice', override: true }] }
+  const overrideRow = summarize('2026-01', [pricedByCustomer]).revenueRows[0]
+  assert.equal(overrideRow.monthlyAmount, 300)
+  assert.equal(overrideRow.source, 'customer_override')
+  assert.equal(overrideRow.customerID, 42)
   assert.match(formatMoney(1410.62, 'USD'), /1[,.]?410[.,]62/, 'financial totals preserve two decimals')
 
   console.log('finance tests passed')
@@ -181,82 +82,17 @@ try {
   await rm(dir, { recursive: true, force: true })
 }
 
-function agent(agent_id, cost, client_billings, finance_clients = client_billings.map((billing) => ({
-  inbound_id: billing.inbound_id,
-  inbound_tag: billing.inbound_tag,
-  inbound_remark: billing.inbound_tag,
-  email: billing.email,
-  comment: billing.email,
-  enabled: true,
-}))) {
-  return {
-    agent_id,
-    agent_name: agent_id.toUpperCase(),
-    tags: [],
-    renewal: { cost_amount: cost, cost_currency: 'USD', cost_cycle: 'month', client_billings },
-    finance_clients,
-    summary: {},
-  }
+function timestamp(value) {
+  return Date.parse(`${value}${value.includes('T') ? '' : 'T00:00:00'}+08:00`)
 }
 
-function chain(agentID, inboundTag, email, inboundID = Number(inboundTag.replace(/\D+/g, '')) || 0, enabled = true, nodeEnabled = true) {
-  return {
-    key: `${agentID}::${inboundID}::${email}`,
-    root_agent_id: agentID,
-    root_inbound_id: inboundID,
-    root_inbound_tag: inboundTag,
-    root_client_email: email,
-    root_client_remark: email,
-    root_client_enabled: enabled,
-    root_inbound_enabled: nodeEnabled,
-    steps: [{ step_type: 'inbound', agent_id: agentID, label: inboundTag, detail: inboundTag }],
-  }
+function period(id, start, end, amount, cycle = 'month') {
+  return { id, agent_id: 'a', agent_name: 'Offline VPS', client_id: 'alice', inbound_id: 1,
+    inbound_tag: 'node-a', email: 'alice', start_time: timestamp(start), end_time: timestamp(end), cycle,
+    charges: [{ amount, currency: 'CNY' }] }
 }
 
-function financeClient(inbound_id, inbound_tag, email, enabled, node_enabled = true) {
-  return { inbound_id, inbound_tag, inbound_remark: inbound_tag, email, comment: email, enabled, node_enabled }
-}
-
-function monthTimestamp(offset, day) {
-  const now = new Date()
-  return new Date(now.getFullYear(), now.getMonth() + offset, day).getTime()
-}
-
-function cycleExpiry(startTime, months) {
-  const start = new Date(startTime)
-  return new Date(start.getFullYear(), start.getMonth() + months, start.getDate() - 1, 23, 59, 59).getTime()
-}
-
-function customer(id, ownerType, ownerID, assignments) {
-  return {
-    id,
-    username: `customer-${id}`,
-    display_name: `Customer ${id}`,
-    owner_type: ownerType,
-    owner_id: ownerID,
-    enabled: true,
-    assignments: assignments.map((assignment, index) => ({ id: index + 1, customer_id: id, enabled: true, ...assignment })),
-    created_at: '',
-    updated_at: '',
-  }
-}
-
-function areaManager(id, billingEnabled, revenueAmount, revenueCurrency, revenueCycle, agentIDs = []) {
-  return {
-    id,
-    username: `area-${id}`,
-    display_name: `Area ${id}`,
-    enabled: true,
-    billing_enabled: billingEnabled,
-    revenue_amount: revenueAmount,
-    revenue_currency: revenueCurrency,
-    revenue_cycle: revenueCycle,
-    agent_ids: agentIDs,
-    created_at: '',
-    updated_at: '',
-  }
-}
-
-function approx(actual, expected, message) {
-  assert(Math.abs(actual - expected) < 1e-6, `${message}: expected ${expected}, got ${actual}`)
+function areaManager(id, agent_id) {
+  return { id, username: `area-${id}`, enabled: true, billing_enabled: true, revenue_amount: 90,
+    revenue_currency: 'CNY', revenue_cycle: 'quarter', agent_ids: [agent_id], created_at: '', updated_at: '' }
 }

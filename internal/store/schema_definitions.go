@@ -53,6 +53,14 @@ func (s *SQLiteStore) createSchemaTables() error {
 			FOREIGN KEY(agent_id) REFERENCES agents(agent_id) ON DELETE CASCADE
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_xui_client_config_saves_agent ON xui_client_config_saves(agent_id, client_key);`,
+		`CREATE TABLE IF NOT EXISTS client_service_periods (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			agent_id TEXT NOT NULL, client_key TEXT NOT NULL,
+			start_time INTEGER NOT NULL, end_time INTEGER NOT NULL CHECK(end_time > start_time),
+			period_json TEXT NOT NULL,
+			UNIQUE(agent_id, client_key, start_time)
+		);`,
+		`CREATE INDEX IF NOT EXISTS idx_client_service_periods_end ON client_service_periods(end_time, start_time);`,
 		`CREATE TABLE IF NOT EXISTS client_update_logs (
 		 id INTEGER PRIMARY KEY AUTOINCREMENT, action_id INTEGER NOT NULL DEFAULT 0,
 		 data_json TEXT NOT NULL, task_status TEXT NOT NULL DEFAULT '',

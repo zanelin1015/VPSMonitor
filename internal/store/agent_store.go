@@ -246,6 +246,11 @@ func (s *SQLiteStore) RegisterAgentWithTokenOrLegacyBootstrap(req model.AgentReg
 		}
 	}
 
+	for _, billing := range record.Config.Renewal.ClientBillings {
+		if err := writeServicePeriod(tx, record.AgentID, billing, true); err != nil {
+			return model.AgentRegisterResponse{}, err
+		}
+	}
 	if err = tx.Commit(); err != nil {
 		return model.AgentRegisterResponse{}, fmt.Errorf("commit transaction: %w", err)
 	}
@@ -348,6 +353,13 @@ func (s *SQLiteStore) updateAgentConfig(agentID string, cfg model.ManagedAgentCo
 		return model.AgentRecord{}, err
 	}
 	defer tx.Rollback()
+	stored, found, err := s.loadAgentTx(tx, agentID)
+	if err != nil {
+		return model.AgentRecord{}, err
+	}
+	if !found {
+		return model.AgentRecord{}, fmt.Errorf("agent not found")
+	}
 	if len(record.Tags) > 0 {
 		settings, _, err := getAgentTagSettings(tx)
 		if err != nil {
@@ -391,6 +403,9 @@ func (s *SQLiteStore) updateAgentConfig(agentID string, cfg model.ManagedAgentCo
 		}
 	}
 	record.Config.SortOrder = record.SortOrder
+	if err := recordServicePeriods(tx, agentID, stored.Config.Renewal.ClientBillings, record.Config.Renewal.ClientBillings); err != nil {
+		return model.AgentRecord{}, err
+	}
 	if err := tx.Commit(); err != nil {
 		return model.AgentRecord{}, err
 	}

@@ -244,6 +244,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("/api/v1/dashboard/realtime", a.handleDashboardRealtime)
 	mux.HandleFunc("/api/v1/dashboard/topology", a.handleDashboardTopology)
 	mux.HandleFunc("/api/v1/exchange-rates", a.handleAdminExchangeRates)
+	mux.HandleFunc("/api/v1/admin/finance/service-periods", a.handleClientServicePeriods)
 	mux.HandleFunc("/api/v1/dashboard", a.handleDashboard)
 	mux.HandleFunc("/api/v1/agents", a.handleAgents)
 	mux.HandleFunc("/api/v1/agents/register", a.handleRegister)

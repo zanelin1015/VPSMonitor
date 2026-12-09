@@ -131,7 +131,7 @@ func (a *App) handleXUIClientConfig(w http.ResponseWriter, r *http.Request, agen
 	save, err := a.store.SaveXUIClientConfig(agentID, target, req, model.XUIActionActor{Role: user.Role, AccountID: user.ID, Username: user.Username})
 	if err != nil {
 		status := http.StatusInternalServerError
-		if errors.Is(err, store.ErrClientConfigConflict) || errors.Is(err, store.ErrClientConfigPending) {
+		if errors.Is(err, store.ErrClientConfigConflict) || errors.Is(err, store.ErrClientConfigPending) || errors.Is(err, store.ErrServicePeriodOverlap) {
 			status = http.StatusConflict
 		}
 		writeError(w, status, err.Error())
@@ -142,6 +142,7 @@ func (a *App) handleXUIClientConfig(w http.ResponseWriter, r *http.Request, agen
 		save.Action = &action
 	}
 	a.clearCustomerOverviewCache()
+	a.clearDashboardCache()
 	writeJSON(w, http.StatusOK, save)
 }
 

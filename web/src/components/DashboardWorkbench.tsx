@@ -252,9 +252,9 @@ export function AdminWorkbenchDashboard(props: {
             </div>
             <div className="workbench-finance-foot">
               {monthlyFinance.available ? <>
-                <span>成本 {monthlyFinance.costCount}/{agents.length}</span>
-                <span>收费客户端 {monthlyFinance.revenueCount}</span>
-                {monthlyFinance.excludedRevenueCount ? <span>未计收入 {monthlyFinance.excludedRevenueCount}</span> : null}
+                <span>固定成本 {monthlyFinance.costCount} 项</span>
+                <span>服务收入 {monthlyFinance.revenueCount} 项</span>
+                {monthlyFinance.missingRateCount ? <span>汇率缺失 {monthlyFinance.missingRateCount} 项</span> : null}
               </> : <span>{monthlyFinance.error || '财务数据加载中'}</span>}
             </div>
           </div>

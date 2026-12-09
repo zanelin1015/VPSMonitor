@@ -1,5 +1,5 @@
 import type { XUIClientBillingConfig, XUIClientConfigChanges, XUIClientConfigRequest, XUIClientConfigSave, XUIClientView } from '../types'
-import { clientBillingPatchFromStart, defaultClientBilling, effectiveClientBillingStartTime, normalizeClientBillings } from './appHelpersBilling'
+import { clientBillingPatchFromStart, dateInputToStartMillis, defaultClientBilling, effectiveClientBillingStartTime, normalizeClientBillings } from './appHelpersBilling'
 import { CLIENT_TRAFFIC_RESET_OPTIONS, clientTrafficResetDay, resolveClientTrafficResetChoice } from './clientTrafficReset'
 import type { ClientTrafficResetChoice } from './clientTrafficReset'
 
@@ -39,9 +39,26 @@ export function createClientConfigDraft(record: XUIClientView, billing?: XUIClie
 export function editClientBilling(draft: ClientConfigDraft, patch: Partial<XUIClientBillingConfig>): ClientConfigDraft {
   const billing = { ...draft.billing, ...patch }
   if ((patch.start_time !== undefined || patch.revenue_cycle !== undefined) && !draft.manualExpiry && !draft.unlimitedExpiry) {
-    billing.expire_time = clientBillingPatchFromStart(billing.start_time || 0, billing.revenue_cycle).expire_time
+    billing.expire_time = serviceCutoff(billing.start_time || 0, billing.revenue_cycle)
   }
   return { ...draft, billing }
+}
+
+function serviceCutoff(start: number, cycle: XUIClientBillingConfig['revenue_cycle']): number {
+  if (!start) return 0
+  const midnight = dateInputToStartMillis(beijingDateInput(start))
+  return (clientBillingPatchFromStart(start, cycle).expire_time || 0) + start - midnight
+}
+
+export function renewClientBilling(draft: ClientConfigDraft, previous: XUIClientBillingConfig, now = Date.now()): ClientConfigDraft {
+  const previousEnd = previous.expire_time || serviceCutoff(previous.start_time || 0, previous.revenue_cycle)
+  const start = Math.max(previousEnd, Math.ceil(now / 1000) * 1000)
+  return { ...draft, unlimitedExpiry: false, manualExpiry: false, billing: {
+    ...draft.billing,
+    start_time: start,
+    expire_time: serviceCutoff(start, draft.billing.revenue_cycle),
+    expire_auto_renew: false,
+  } }
 }
 
 export function buildClientConfigRequest(record: XUIClientView, previous: XUIClientBillingConfig | undefined, initial: ClientConfigDraft, draft: ClientConfigDraft, requestID: string): XUIClientConfigRequest {

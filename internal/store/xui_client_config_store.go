@@ -107,6 +107,13 @@ func (s *SQLiteStore) SaveXUIClientConfig(agentID string, target model.XUIClient
 	if _, err := tx.Exec(`INSERT INTO config_audit_logs (agent_id, actor, before_json, after_json, created_at) VALUES (?, ?, ?, ?, ?)`, agentID, actor.Username, mustJSON(map[string]any{"client_billing": before}), mustJSON(map[string]any{"client_billing": billing}), now); err != nil {
 		return model.XUIClientConfigSave{}, err
 	}
+	var previous model.XUIClientBillingConfig
+	if before != nil {
+		previous = *before
+	}
+	if err := recordServicePeriodChange(tx, agentID, previous, billing); err != nil {
+		return model.XUIClientConfigSave{}, err
+	}
 	var actionID int64
 	if !req.Changes.Empty() {
 		payload := map[string]any{"inbound_id": target.InboundID, "inbound_tag": target.InboundTag, "email": target.Email, "client_id": target.ClientID, "changes": req.Changes, "expected": req.Expected, "request_id": req.RequestID, "billing_agent_id": agentID}

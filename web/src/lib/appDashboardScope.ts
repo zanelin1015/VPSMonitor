@@ -1,6 +1,6 @@
 import type {
   AreaManagerAdminView,
-  CustomerAdminView,
+  ClientServicePeriod,
   DashboardAgentView,
   GlobalDashboardView,
   XUIOverview,
@@ -27,7 +27,8 @@ type DashboardScopeInput = {
   canManageSystem: boolean
   financeAccountsLoaded: boolean
   financeAccountsError: string
-  financeCustomers: CustomerAdminView[]
+  financeMonth: string
+  servicePeriods?: { periods: ClientServicePeriod[] | null; error: string }
   financeAreaManagers: AreaManagerAdminView[]
   costCurrency: CurrencyCode
   exchangeRates: ExchangeRatesState
@@ -44,7 +45,8 @@ export function buildDashboardScope(input: DashboardScopeInput) {
     canManageSystem,
     financeAccountsLoaded,
     financeAccountsError,
-    financeCustomers,
+    financeMonth,
+    servicePeriods,
     financeAreaManagers,
     costCurrency,
     exchangeRates,
@@ -66,27 +68,30 @@ export function buildDashboardScope(input: DashboardScopeInput) {
   const filteredChains = (dashboardView?.client_chains || []).filter((chain) => chainMatchesSelectedTag(chain, selectedTag))
   const scopedNetwork = summarizeDeduplicatedNetwork(filteredAgents, filteredChains)
   const scopedFinanceAreaManagers = scopeAreaManagersToAgents(financeAreaManagers, filteredAgents, Boolean(selectedTag))
-  const monthlyFinance = canManageSystem && financeAccountsLoaded
+  const periods = servicePeriods?.periods
+  const agentTags = new Map(agents.map(agent => [agent.agent_id, agent.tags]))
+  const scopedPeriods = periods?.filter(period => hasSelectedTag(agentTags.has(period.agent_id) ? agentTags.get(period.agent_id) : period.agent_tags, selectedTag))
+  const monthlyFinance = canManageSystem && financeAccountsLoaded && scopedPeriods
     ? {
-        ...summarizeMonthlyFinance(filteredAgents, filteredChains, costCurrency, exchangeRates, financeCustomers, scopedFinanceAreaManagers),
+        ...summarizeMonthlyFinance(filteredAgents, scopedPeriods, costCurrency, exchangeRates, scopedFinanceAreaManagers, financeMonth),
         error: financeAccountsError || undefined,
       }
     : {
         available: false,
-        error: financeAccountsError,
+        error: servicePeriods?.error || financeAccountsError,
         costTotal: 0,
         costCount: 0,
         revenueTotal: 0,
         revenueCount: 0,
         profitTotal: 0,
-        missingCostCount: 0,
-        missingRevenueCount: 0,
-        excludedRevenueCount: 0,
+        missingRateCount: 0,
+        costRows: [],
+        revenueRows: [],
       }
   const workbenchNetwork = summarizeDeduplicatedNetwork(agents, dashboardView?.client_chains || [])
-  const workbenchMonthlyFinance = canManageSystem && financeAccountsLoaded
+  const workbenchMonthlyFinance = canManageSystem && financeAccountsLoaded && periods
     ? {
-        ...summarizeMonthlyFinance(agents, dashboardView?.client_chains || [], costCurrency, exchangeRates, financeCustomers, financeAreaManagers),
+        ...summarizeMonthlyFinance(agents, periods, costCurrency, exchangeRates, financeAreaManagers, financeMonth),
         error: financeAccountsError || undefined,
       }
     : monthlyFinance

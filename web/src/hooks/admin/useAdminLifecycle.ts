@@ -38,7 +38,6 @@ type Options = Pick<ReturnType<typeof useAdminSession>, 'loadSession' | 'adminUs
     ReturnType<typeof useAdminFinance>,
     | 'loadExchangeRates'
     | 'loadFinanceAccounts'
-    | 'setFinanceCustomers'
     | 'setFinanceAreaManagers'
     | 'setFinanceAccountsLoaded'
     | 'setFinanceAccountsError'
@@ -88,7 +87,6 @@ export function useAdminLifecycle(options: Options) {
     setAgentHealthFilter,
     setAgentListSearch,
     setAgents,
-    setFinanceCustomers,
     setFinanceAreaManagers,
     setFinanceAccountsLoaded,
     setFinanceAccountsError,
@@ -215,7 +213,6 @@ export function useAdminLifecycle(options: Options) {
     setAgentHealthFilter('all')
     setAgentListSearch('')
     setAgents([])
-    setFinanceCustomers([])
     setFinanceAreaManagers([])
     setFinanceAccountsLoaded(false)
     setFinanceAccountsError('')

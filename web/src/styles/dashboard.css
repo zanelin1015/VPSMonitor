@@ -1179,7 +1179,7 @@
 
 .finance-detail-summary {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
   margin-bottom: 14px;
 }
@@ -1196,6 +1196,7 @@
 
 .finance-detail-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 12px;
@@ -1226,6 +1227,15 @@
   color: var(--text);
   font-size: 18px;
   line-height: 1;
+}
+
+.finance-summary-link.ant-btn {
+  padding-inline: 0;
+  width: fit-content;
+}
+
+.finance-summary-link.ant-btn:hover {
+  text-decoration: underline;
 }
 
 .finance-detail-summary .finance-positive {

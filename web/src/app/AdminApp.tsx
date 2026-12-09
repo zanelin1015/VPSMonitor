@@ -5,7 +5,7 @@ import { AdminModalHost } from '../app/AdminModalHost'
 import { AdminPageRouter } from '../app/AdminPageRouter'
 import { buildAgentDetailProps } from '../hooks/admin/buildAgentDetailProps'
 import { buildConsoleModalProps } from '../hooks/admin/buildConsoleModalProps'
-import { useAdminFinance } from '../hooks/admin/useAdminFinance'
+import { useAdminFinance, useClientServicePeriods } from '../hooks/admin/useAdminFinance'
 import { useAdminLifecycle } from '../hooks/admin/useAdminLifecycle'
 import { useAdminNavigationState } from '../hooks/admin/useAdminNavigationState'
 import { useAgentDetailData } from '../hooks/admin/useAgentDetailData'
@@ -17,7 +17,7 @@ import { TopologyPage } from '../pages/admin/TopologyPage'
 // Plain .ts custom hooks are not instrumented by Fast Refresh. Remount this
 // development entry on updates instead of reusing an incompatible hook queue.
 import { App as AntdApp, Spin } from 'antd'
-import { lazy, startTransition } from 'react'
+import { lazy, startTransition, useState } from 'react'
 
 import { useAdminRouteSync } from '../hooks/useAdminRouteSync'
 import { useAdminSession } from '../hooks/useAdminSession'
@@ -27,6 +27,7 @@ import { isAreaManagerAdminUser, isOperatorAdminUser, isRootAdminUser } from '..
 import { agentMatchesHealthFilter } from '../lib/agentHealth'
 import { agentMatchesSearch, matchingAgentClients } from '../lib/agentSearch'
 import { buildDashboardScope } from '../lib/appDashboardScope'
+import { currentFinanceMonth } from '../lib/currency'
 import { createAppNavigationHandlers } from '../lib/appNavigation'
 import { normalizeScheduledTaskSettings } from '../lib/scheduledTasks'
 
@@ -109,7 +110,7 @@ export function AdminApp() {
   } = navigationState
 
   const finance = useAdminFinance({ adminUser, setAdminUser })
-  const { financeCustomers, costCurrency, setCostCurrency, exchangeRates, currencyOptions, loadFinanceAccounts } =
+  const { costCurrency, setCostCurrency, exchangeRates, currencyOptions, loadFinanceAccounts } =
     finance
 
   const dashboard = useDashboardData({
@@ -130,6 +131,9 @@ export function AdminApp() {
     loadAgents,
     loadTopology,
   } = dashboard
+  const [selectedFinanceMonth, setSelectedFinanceMonth] = useState('')
+  const financeMonth = (activeAdminPage === 'finance' && selectedFinanceMonth) || currentFinanceMonth()
+  const servicePeriods = useClientServicePeriods(canManageSystem ? adminUser?.id : undefined, financeMonth, dashboardView?.generated_at)
 
   const selectedAgent = agents.find((item) => item.agent_id === selectedAgentId)
 
@@ -224,6 +228,8 @@ export function AdminApp() {
     currentOverview,
     deferredClientSearch,
     canManageSystem,
+    financeMonth,
+    servicePeriods,
   })
   const { supportUnreadCount, setSupportUnreadCount, logout } = useAdminLifecycle({
     ...session,
@@ -242,7 +248,6 @@ export function AdminApp() {
     offlineAgentCount,
     onlineAgentCount,
     scopedAgentCount,
-    scopedFinanceAreaManagers,
     scopedNetwork,
     scopedNodeCount,
     tagFilterOptions,
@@ -457,10 +462,8 @@ export function AdminApp() {
     costCurrency: costCurrency,
     currencyOptions: currencyOptions,
     monthlyFinance: monthlyFinance,
-    financeAgents: filteredAgents,
-    financeChains: filteredChains,
-    financeCustomers: financeCustomers,
-    financeAreaManagers: scopedFinanceAreaManagers,
+    financeMonth,
+    onFinanceMonthChange: setSelectedFinanceMonth,
     exchangeRates: exchangeRates,
     selectedTag: selectedTag,
     financePage: true,
@@ -479,10 +482,7 @@ export function AdminApp() {
     costCurrency: costCurrency,
     currencyOptions: currencyOptions,
     monthlyFinance: monthlyFinance,
-    financeAgents: filteredAgents,
-    financeChains: filteredChains,
-    financeCustomers: financeCustomers,
-    financeAreaManagers: scopedFinanceAreaManagers,
+    financeMonth,
     exchangeRates: exchangeRates,
     selectedTag: selectedTag,
     compact: centerPanelOpen,

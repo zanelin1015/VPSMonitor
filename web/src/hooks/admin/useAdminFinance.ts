@@ -11,7 +11,25 @@ import {
   type CurrencyCode,
   type ExchangeRatesState,
 } from '../../lib/currency'
-import type { AdminUser, AreaManagerAdminView, CustomerAdminView, ExchangeRatesResponse } from '../../types'
+import type { AdminUser, AreaManagerAdminView, ClientServicePeriod, ExchangeRatesResponse } from '../../types'
+
+export function useClientServicePeriods(adminID: number | undefined, month: string, dashboardRevision?: string) {
+  const [snapshot, setSnapshot] = useState<{ adminID: number; month: string; periods: ClientServicePeriod[] | null; error: string }>()
+
+  useEffect(() => {
+    if (adminID === undefined) return
+    const controller = new AbortController()
+    const url = `/api/v1/admin/finance/service-periods?month=${encodeURIComponent(month)}`
+    void fetchJSON<ClientServicePeriod[]>(url, { signal: controller.signal }).then(periods => {
+      if (!controller.signal.aborted) setSnapshot({ adminID, month, periods, error: '' })
+    }).catch(error => {
+      if (!controller.signal.aborted) setSnapshot({ adminID, month, periods: null, error: error instanceof Error ? error.message : '收费服务期加载失败' })
+    })
+    return () => controller.abort()
+  }, [adminID, dashboardRevision, month])
+
+  return snapshot?.adminID === adminID && snapshot?.month === month ? snapshot : undefined
+}
 
 function exchangeRateNotice(data: ExchangeRatesResponse): string {
   if (!data.stale) {
@@ -30,8 +48,6 @@ interface Options {
 }
 
 export function useAdminFinance({ adminUser, setAdminUser }: Options) {
-  const [financeCustomers, setFinanceCustomers] = useState<CustomerAdminView[]>([])
-
   const [financeAreaManagers, setFinanceAreaManagers] = useState<AreaManagerAdminView[]>([])
 
   const [financeAccountsLoaded, setFinanceAccountsLoaded] = useState(false)
@@ -48,7 +64,6 @@ export function useAdminFinance({ adminUser, setAdminUser }: Options) {
     setFinanceAccountsLoaded(false)
     setFinanceAccountsError('')
     if (!adminUser) {
-      setFinanceCustomers([])
       setFinanceAreaManagers([])
     }
   }, [adminUser?.id, adminUser?.username])
@@ -95,11 +110,7 @@ export function useAdminFinance({ adminUser, setAdminUser }: Options) {
 
   async function loadFinanceAccounts() {
     try {
-      const [customers, areaManagers] = await Promise.all([
-        fetchJSON<CustomerAdminView[]>('/api/v1/admin/customers'),
-        fetchJSON<AreaManagerAdminView[]>('/api/v1/admin/area-managers'),
-      ])
-      setFinanceCustomers(Array.isArray(customers) ? customers : [])
+      const areaManagers = await fetchJSON<AreaManagerAdminView[]>('/api/v1/admin/area-managers')
       setFinanceAreaManagers(Array.isArray(areaManagers) ? areaManagers : [])
       setFinanceAccountsLoaded(true)
       setFinanceAccountsError('')
@@ -109,8 +120,6 @@ export function useAdminFinance({ adminUser, setAdminUser }: Options) {
   }
 
   return {
-    financeCustomers,
-    setFinanceCustomers,
     financeAreaManagers,
     setFinanceAreaManagers,
     financeAccountsLoaded,
