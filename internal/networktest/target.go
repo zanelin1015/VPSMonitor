@@ -12,16 +12,17 @@ import (
 )
 
 type Carrier struct {
-	Name         string
-	ASNs         []int
-	Cities       []string
-	ReturnTarget string
+	Name             string
+	ASNs             []int
+	Cities           []string
+	ReturnTarget     string
+	ReturnTargetIPv6 string
 }
 
 var Carriers = []Carrier{
-	{"telecom", []int{4134, 4811, 4812, 58466, 141679}, []string{"Shanghai", "Guangzhou"}, "ipv4.sha-4134.endpoint.nxtrace.org"},
-	{"unicom", []int{4837, 17621, 17622, 17623, 4808, 17816}, []string{"Shanghai", "Wuhan"}, "ipv4.sha-4837.endpoint.nxtrace.org"},
-	{"mobile", []int{9808, 56040, 56041, 56045, 56046, 56048, 24445}, []string{"Guangzhou", "Wuhan"}, "ipv4.can-9808.endpoint.nxtrace.org"},
+	{"telecom", []int{4134, 4811, 4812, 58466, 141679}, []string{"Shanghai", "Guangzhou"}, "ipv4.sha-4134.endpoint.nxtrace.org", "ipv6.sha-4134.endpoint.nxtrace.org"},
+	{"unicom", []int{4837, 17621, 17622, 17623, 4808, 17816}, []string{"Shanghai", "Wuhan"}, "ipv4.sha-4837.endpoint.nxtrace.org", "ipv6.sha-4837.endpoint.nxtrace.org"},
+	{"mobile", []int{9808, 56040, 56041, 56045, 56046, 56048, 24445}, []string{"Guangzhou", "Wuhan"}, "ipv4.can-9808.endpoint.nxtrace.org", "ipv6.can-9808.endpoint.nxtrace.org"},
 }
 
 func NormalizeHost(value string) string {
@@ -79,8 +80,9 @@ func ResolveIP(ctx context.Context, target, family string) (netip.Addr, error) {
 		}
 		ips, _ := net.DefaultResolver.LookupNetIP(ctx, network, target)
 		for _, ip := range ips {
-			if PublicIP(ip) {
-				return ip.Unmap(), nil
+			ip = ip.Unmap()
+			if PublicIP(ip) && (network == "ip4" && ip.Is4() || network == "ip6" && ip.Is6()) {
+				return ip, nil
 			}
 		}
 	}

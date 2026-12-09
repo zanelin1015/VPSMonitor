@@ -9,6 +9,7 @@ export const routeDirections = {
 export const routePathStatusLabels = { completed: '已完成', failed: '检测失败', unreachable: '目标未响应' } as const
 
 export interface AgentRoutePathSummary {
+  ip_version?: 4 | 6
   carrier: NetworkCarrier
   direction: keyof typeof routeDirections
   lines?: string[]

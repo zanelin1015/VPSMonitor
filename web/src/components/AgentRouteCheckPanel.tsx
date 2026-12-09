@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Alert, Button, Card, Space, Table, Tag, Typography } from 'antd'
+import { Alert, Button, Card, Segmented, Space, Table, Tag, Typography } from 'antd'
 import type { ColumnsType } from 'antd/es/table'
 import { fetchJSON } from '../lib/api'
 import { formatDateTime } from '../lib/appHelpersFormatting'
@@ -22,6 +22,7 @@ interface RouteRetryResult {
 
 interface NetworkTestView {
   target: string
+  unavailable?: string
   can_retry: boolean
   retrying: boolean
   retry_blocked?: string
@@ -56,7 +57,16 @@ function RouteRetrySummary({ result }: { result: RouteRetryResult }) {
 }
 
 export function AgentRouteCheckPanel({ agentID, active }: { agentID: string; active: boolean }) {
-  const endpoint = `/api/v1/agents/${encodeURIComponent(agentID)}/network-tests/route`
+  const [family, setFamily] = useState<'IPv4' | 'IPv6'>('IPv4')
+  return <Card size="small" title="线路识别结果" extra={
+    <Segmented size="small" aria-label="IP 版本" options={['IPv4', 'IPv6']} value={family} onChange={setFamily} />
+  }>
+    <AgentRouteCheck key={`${agentID}-${family}`} agentID={agentID} active={active} family={family} />
+  </Card>
+}
+
+function AgentRouteCheck({ agentID, active, family }: { agentID: string; active: boolean; family: 'IPv4' | 'IPv6' }) {
+  const endpoint = `/api/v1/agents/${encodeURIComponent(agentID)}/network-tests/route${family === 'IPv6' ? '?family=ipv6' : ''}`
   const [view, setView] = useState<NetworkTestView>()
   const [error, setError] = useState('')
   const [retryError, setRetryError] = useState('')
@@ -128,43 +138,43 @@ export function AgentRouteCheckPanel({ agentID, active }: { agentID: string; act
   const target = view?.run?.target || view?.target
   const retrying = retrySubmitting || !!view?.retrying
   return (
-    <Card size="small" title="线路识别结果" extra={view?.can_retry || retrying ? (
-      <Button size="small" loading={retrying} onClick={() => void retryFailedPaths()}>重试失败项</Button>
-    ) : null}>
-      <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+    <Space direction="vertical" size="middle" style={{ width: '100%' }}>
+      <Space size="middle" wrap>
         {target ? <Typography.Text>检测入口 <Typography.Text code>{target}</Typography.Text></Typography.Text> : null}
-        {retryError || error ? <Alert type="error" showIcon message={retryError || error} /> : null}
-        {view?.retry_blocked ? <Typography.Text type="secondary">{view.retry_blocked}</Typography.Text> : null}
-        {view && !view.run ? <Typography.Text type="secondary">暂无自动首检记录</Typography.Text> : null}
-        {running ? <Typography.Text type="secondary">Server 正在进行线路首检</Typography.Text> : null}
-        {view?.retrying ? <Typography.Text type="secondary">正在重试失败或未识别的线路</Typography.Text> : null}
-        {view?.run?.completed_at ? (
-          <>
-            <Typography.Text type="secondary">最近检测完成于 {formatDateTime(view.run.completed_at)}</Typography.Text>
-            {view.run.last_retry ? <RouteRetrySummary result={view.run.last_retry} />
-              : view.run.issues?.length ? <Alert type="warning" showIcon message={view.run.issues.join('；')} /> : null}
-            {view.run.results?.length ? <Table<NetworkPath>
-              size="small"
-              columns={columns}
-              rowKey={row => `${row.carrier}-${row.direction}`}
-              dataSource={view.run.results || []}
-              pagination={false}
-              scroll={{ x: 640 }}
-              expandable={{
-                rowExpandable: row => !!(row.target || row.city || row.hops?.length),
-                expandedRowRender: row => (
-                  <Space direction="vertical" size="small">
-                    <Typography.Text>测试端点 {[formatProbeCity(row.city), row.target, row.source_asn ? `AS${row.source_asn}` : ''].filter(Boolean).join(' · ')}</Typography.Text>
-                    {row.hops?.length ? <Typography.Text code style={{ overflowWrap: 'anywhere' }}>
-                      {row.hops.map(hop => hop.ip ? [hop.ip, hop.asn && `AS${hop.asn}`].filter(Boolean).join(' ') : '*').join(' → ')}
-                    </Typography.Text> : null}
-                  </Space>
-                ),
-              }}
-            /> : null}
-          </>
-        ) : null}
+        {view?.can_retry || retrying ? <Button size="small" loading={retrying} onClick={() => void retryFailedPaths()}>重试失败项</Button> : null}
       </Space>
-    </Card>
+      {retryError || error ? <Alert type="error" showIcon message={retryError || error} /> : null}
+      {view?.retry_blocked ? <Typography.Text type="secondary">{view.retry_blocked}</Typography.Text> : null}
+      {view?.unavailable ? <Typography.Text type="secondary">{view.unavailable}</Typography.Text> : null}
+      {view && !view.run && !view.unavailable ? <Typography.Text type="secondary">暂无自动首检记录</Typography.Text> : null}
+      {running ? <Typography.Text type="secondary">Server 正在进行线路首检</Typography.Text> : null}
+      {view?.retrying ? <Typography.Text type="secondary">正在重试失败或未识别的线路</Typography.Text> : null}
+      {view?.run?.completed_at ? (
+        <>
+          <Typography.Text type="secondary">最近检测完成于 {formatDateTime(view.run.completed_at)}</Typography.Text>
+          {view.run.last_retry ? <RouteRetrySummary result={view.run.last_retry} />
+            : view.run.issues?.length ? <Alert type="warning" showIcon message={view.run.issues.join('；')} /> : null}
+          {view.run.results?.length ? <Table<NetworkPath>
+            size="small"
+            columns={columns}
+            rowKey={row => `${row.carrier}-${row.direction}`}
+            dataSource={view.run.results || []}
+            pagination={false}
+            scroll={{ x: 640 }}
+            expandable={{
+              rowExpandable: row => !!(row.target || row.city || row.hops?.length),
+              expandedRowRender: row => (
+                <Space direction="vertical" size="small">
+                  <Typography.Text>测试端点 {[formatProbeCity(row.city), row.target, row.source_asn ? `AS${row.source_asn}` : ''].filter(Boolean).join(' · ')}</Typography.Text>
+                  {row.hops?.length ? <Typography.Text code style={{ overflowWrap: 'anywhere' }}>
+                    {row.hops.map(hop => hop.ip ? [hop.ip, hop.asn && `AS${hop.asn}`].filter(Boolean).join(' ') : '*').join(' → ')}
+                  </Typography.Text> : null}
+                </Space>
+              ),
+            }}
+          /> : null}
+        </>
+      ) : null}
+    </Space>
   )
 }

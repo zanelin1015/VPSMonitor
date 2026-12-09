@@ -302,6 +302,8 @@ Client 上报心跳后，Server 仅对有公网入口、尚无线路记录且从
 
 Client 列表和详情按去程、回程展示 Xray 线路机的运营商线路结果，国内入口、IX 中转和落地机隐藏该展示。仅有旧合并标签时显示「方向未知」。在「网络监控」可查看逐跳结果、延迟、丢包和检测状态。总管理员可在「线路识别结果」点击「重试失败项」，仅重测该 Client 失败或未识别的运营商和方向。最近一次重试的失败原因会按运营商和方向逐条列出。去程用 Globalping 测公网入口，目标和结果可公开访问。回程由该 Client 发起，默认用 NextTrace 的上海电信、上海联通、广州移动 IPv4 测试端点。可在 Server 的 `network_test_return_targets` 用 `telecom`、`unicom`、`mobile` 指定自有测试域名或公网 IPv4。Linux 回程使用 `mtr` 或 `traceroute`，Windows 使用 `tracert`。
 
+符合条件的 Xray 线路机在心跳后会补测 IPv6，已有 IPv4 记录的 Client 也适用。「线路识别结果」可切换 IPv4 和 IPv6，并独立重试。IPv6 去程使用入口的公网 IPv6 或域名 AAAA 记录，直连入口可使用 Client 上报的公网 IPv6。端口映射入口使用配置的公网地址，Client 有公网 IPv6 时可单独测回程。IPv6 回程默认使用 NextTrace 的三网 IPv6 端点，可在 Server 的 `network_test_return_targets_ipv6` 按运营商覆盖。
+
 「网络监控」展示三网去程 Ping 的延迟和丢包历史。符合公网接入条件的 Xray 线路机默认开启自动拨测，其他 Client 默认关闭。总管理员可逐台开启或关闭，设置在 Client 后续心跳时生效。开启后需要有效公网 IP 才会采集。关闭后仍可查询历史。
 
 ## Clash/Mihomo 与新版 REALITY

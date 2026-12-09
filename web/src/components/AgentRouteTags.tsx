@@ -10,24 +10,33 @@ export function AgentRouteTags({ agent }: { agent: DashboardAgentView }) {
   if (!showsAgentRouteTypes(agent)) return null
   const paths = agent.route_paths || []
   const legacyLines = agent.entry?.classification?.network_lines || []
-  if (!paths.length) {
-    return legacyLines.length ? (
+  const legacyTags = legacyLines.length ? (
       <div className="agent-route-tag-group" role="group" aria-label="方向未知">
         <Typography.Text type="secondary" className="agent-route-tag-caption">方向未知</Typography.Text>
         <div className="agent-route-tag-items">
           {legacyLines.map(line => <Tag key={line}>{line}</Tag>)}
         </div>
       </div>
-    ) : null
-  }
+  ) : null
+  if (!paths.length) return legacyTags
 
+  const ipv4 = paths.filter(item => item.ip_version !== 6)
+  const ipv6 = paths.filter(item => item.ip_version === 6)
   return <div className="agent-route-tag-groups">
+    {ipv4.length ? <RouteGroups paths={ipv4} family={ipv6.length ? 'IPv4' : ''} /> : legacyTags}
+    {ipv6.length ? <RouteGroups paths={ipv6} family="IPv6" /> : null}
+  </div>
+}
+
+function RouteGroups({ paths, family }: { paths: AgentRoutePathSummary[]; family: string }) {
+  return <>
     {directions.map(direction => {
       const { name, path } = routeDirections[direction]
+      const label = family ? `${family} ${name}` : name
       const group = paths.filter(item => item.direction === direction)
       return (
-        <div className="agent-route-tag-group" key={direction} title={path} role="group" aria-label={`${name} · ${path}`}>
-          <Typography.Text type="secondary" className="agent-route-tag-caption">{name}</Typography.Text>
+        <div className="agent-route-tag-group" key={direction} title={path} role="group" aria-label={`${label} · ${path}`}>
+          <Typography.Text type="secondary" className="agent-route-tag-caption">{label}</Typography.Text>
           <div className="agent-route-tag-items">
             {carriers.map(carrier => {
               const result = group.find(item => item.carrier === carrier)
@@ -38,7 +47,7 @@ export function AgentRouteTags({ agent }: { agent: DashboardAgentView }) {
         </div>
       )
     })}
-  </div>
+  </>
 }
 
 function CarrierRouteTag({ result }: { result: AgentRoutePathSummary }) {

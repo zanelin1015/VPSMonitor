@@ -20,7 +20,10 @@ func planAgentRouteRetry(run *model.AgentNetworkTest) routeCheckPlan {
 		return routeCheckPlan{}
 	}
 	if len(run.Results) == 0 {
-		plan := routeCheckPlan{forward: networktest.Carriers}
+		var plan routeCheckPlan
+		if run.Target != "" || run.IPVersion != 6 {
+			plan.forward = networktest.Carriers
+		}
 		if run.IncludeReturn {
 			plan.back = networktest.Carriers
 		}
@@ -77,7 +80,7 @@ func (a *App) startAgentRouteRetry(w http.ResponseWriter, user model.AdminUser, 
 	go func() {
 		defer func() { <-a.routeCheckSlots }()
 		actor := model.XUIActionActor{Role: user.Role, AccountID: user.ID, Username: user.Username}
-		results := a.measureAgentRoute(agent.AgentID, osName, run.Target, actor, plan)
+		results := a.measureAgentRoute(agent.AgentID, osName, run.Target, actor, run.IPVersion, plan)
 		run.Results, run.LastRetry = mergeRetriedRoutePaths(run.Results, results)
 		run.Issues = nil
 		completedAt := time.Now().UTC()

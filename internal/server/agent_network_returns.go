@@ -16,17 +16,31 @@ import (
 
 const networkTestOutputMarker = "VPSMONITOR_NETWORK_TEST "
 
-func (a *App) runAgentNetworkReturn(ctx context.Context, agentID string, actor model.XUIActionActor, osName string, carriers []networktest.Carrier) []model.AgentNetworkTestPath {
+func routeIPFamily(ipVersion int) string {
+	if ipVersion == 6 {
+		return "ip6"
+	}
+	return "ip4"
+}
+
+func (a *App) runAgentNetworkReturn(ctx context.Context, agentID string, actor model.XUIActionActor, osName string, ipVersion int, carriers []networktest.Carrier) []model.AgentNetworkTestPath {
 	rows := networktest.Rows("return", carriers...)
 	if osName == "" {
 		return networktest.RowsError(rows, "Client 尚未上报系统信息")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 101*time.Second)
 	defer cancel()
+	targets, label := a.config.NetworkTestReturnTargets, "IPv4"
+	if ipVersion == 6 {
+		targets, label = a.config.NetworkTestReturnTargetsIPv6, "IPv6"
+	}
 	for i, carrier := range carriers {
-		target := a.config.NetworkTestReturnTargets[carrier.Name]
+		target := targets[carrier.Name]
 		if target == "" {
 			target = carrier.ReturnTarget
+			if ipVersion == 6 {
+				target = carrier.ReturnTargetIPv6
+			}
 			rows[i].City = carrier.Cities[0]
 		}
 		host := normalizeNetworkTestHost(target)
@@ -34,9 +48,9 @@ func (a *App) runAgentNetworkReturn(ctx context.Context, agentID string, actor m
 			rows[i].Error = "回程测试目标地址无效"
 			continue
 		}
-		ip, err := networktest.ResolveIP(ctx, host, "ip4")
+		ip, err := networktest.ResolveIP(ctx, host, routeIPFamily(ipVersion))
 		if err != nil {
-			rows[i].Error = "回程测试目标没有可用的公网 IPv4"
+			rows[i].Error = "回程测试目标没有可用的公网 " + label
 			continue
 		}
 		rows[i].Target = ip.String()
@@ -85,13 +99,29 @@ func agentNetworkReturnCommand(rows []model.AgentNetworkTestPath, osName string)
 	windows := strings.EqualFold(osName, "windows")
 	for _, row := range rows {
 		addr, err := netip.ParseAddr(row.Target)
-		if err != nil || !addr.Is4() || !networkTestPublicIP(addr) {
+		if err != nil || !networkTestPublicIP(addr) {
 			continue
 		}
+		addr = addr.Unmap()
 		target := addr.String()
+		ipFlag, windowsFlag := "-4", ""
+		traceBinary, traceFlag := "traceroute", ""
+		pingBinary, pingFlag, pingTimeout := "ping", "", "-W 1"
+		bsd := strings.EqualFold(osName, "darwin") || strings.EqualFold(osName, "freebsd")
+		if bsd {
+			pingTimeout = "-W 1000"
+		}
+		if addr.Is6() {
+			ipFlag, windowsFlag = "-6", " -6"
+			traceFlag, pingFlag = "-6 ", "-6 "
+			if bsd {
+				traceBinary, traceFlag = "traceroute6", ""
+				pingBinary, pingFlag, pingTimeout = "ping6", "", ""
+			}
+		}
 		fmt.Fprint(&command, "\n")
 		if windows {
-			fmt.Fprintf(&command, "Write-Output '%s%s trace'\ntracert.exe -d -h 22 -w 300 %s\n", networkTestOutputMarker, row.Carrier, target)
+			fmt.Fprintf(&command, "Write-Output '%s%s trace'\ntracert.exe -d -h 22 -w 300%s %s\n", networkTestOutputMarker, row.Carrier, windowsFlag, target)
 			fmt.Fprintf(&command, "Write-Output '%s%s ping-json'\n", networkTestOutputMarker, row.Carrier)
 			fmt.Fprintf(&command, "$probe = [Net.NetworkInformation.Ping]::new()\n"+
 				"$samples = @(1..5 | ForEach-Object { try { $reply = $probe.Send('%s', 850); if ($reply.Status -eq 'Success') { $reply.RoundtripTime } } catch {} })\n"+
@@ -99,15 +129,21 @@ func agentNetworkReturnCommand(rows []model.AgentNetworkTestPath, osName string)
 				"@{total=5;rcv=$samples.Count;avg=($samples | Measure-Object -Average).Average} | ConvertTo-Json -Compress\n", target)
 			continue
 		}
-		fmt.Fprintf(&command, "if command -v mtr >/dev/null 2>&1 && trace=$(LC_ALL=C mtr -4 -n -r --json -c 3 -m 25 -G 1 %s 2>/dev/null) && [ -n \"$trace\" ]; then\n", target)
+		fmt.Fprintf(&command, "if command -v mtr >/dev/null 2>&1 && trace=$(LC_ALL=C mtr %s -n -r --json -c 3 -m 25 -G 1 %s 2>/dev/null) && [ -n \"$trace\" ]; then\n", ipFlag, target)
 		fmt.Fprintf(&command, "  printf '%%s\\n%%s\\n' '%s%s mtr' \"$trace\"\n", networkTestOutputMarker, row.Carrier)
-		fmt.Fprintf(&command, "elif command -v traceroute >/dev/null 2>&1; then\n  printf '%%s\\n' '%s%s trace'\n  LC_ALL=C traceroute -n -q 1 -w 1 -m 20 %s 2>/dev/null\n", networkTestOutputMarker, row.Carrier, target)
-		fmt.Fprintf(&command, "else\n  printf '%%s\\n' '%s%s missing'\nfi\n", networkTestOutputMarker, row.Carrier)
-		pingTimeout := "-W 1"
-		if strings.EqualFold(osName, "darwin") || strings.EqualFold(osName, "freebsd") {
-			pingTimeout = "-W 1000"
+		if addr.Is6() && !bsd {
+			fmt.Fprintf(&command, "elif command -v traceroute6 >/dev/null 2>&1; then\n  printf '%%s\\n' '%s%s trace'\n  LC_ALL=C traceroute6 -n -q 1 -w 1 -m 20 %s 2>/dev/null\n", networkTestOutputMarker, row.Carrier, target)
 		}
-		fmt.Fprintf(&command, "printf '%%s\\n' '%s%s ping'\nLC_ALL=C ping -n -c 5 %s %s 2>/dev/null || true\n", networkTestOutputMarker, row.Carrier, pingTimeout, target)
+		fmt.Fprintf(&command, "elif command -v %s >/dev/null 2>&1; then\n  printf '%%s\\n' '%s%s trace'\n  LC_ALL=C %s %s-n -q 1 -w 1 -m 20 %s 2>/dev/null\n", traceBinary, networkTestOutputMarker, row.Carrier, traceBinary, traceFlag, target)
+		fmt.Fprintf(&command, "else\n  printf '%%s\\n' '%s%s missing'\nfi\n", networkTestOutputMarker, row.Carrier)
+		fmt.Fprintf(&command, "printf '%%s\\n' '%s%s ping'\n", networkTestOutputMarker, row.Carrier)
+		if addr.Is6() && !bsd {
+			fmt.Fprintf(&command, "if command -v ping6 >/dev/null 2>&1; then\n  LC_ALL=C ping6 -n -c 5 %s %s 2>/dev/null || true\nelse\n", pingTimeout, target)
+		}
+		fmt.Fprintf(&command, "LC_ALL=C %s %s-n -c 5 %s %s 2>/dev/null || true\n", pingBinary, pingFlag, pingTimeout, target)
+		if addr.Is6() && !bsd {
+			fmt.Fprint(&command, "fi\n")
+		}
 	}
 	if windows {
 		return "powershell", command.String()

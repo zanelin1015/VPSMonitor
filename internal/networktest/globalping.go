@@ -30,7 +30,7 @@ func NewHTTPClient() *http.Client {
 
 type Location struct {
 	Country string `json:"country"`
-	City    string `json:"city"`
+	City    string `json:"city,omitempty"`
 	ASN     int    `json:"asn"`
 }
 
@@ -99,8 +99,23 @@ func RunGlobalping(ctx context.Context, client *http.Client, kind, host string, 
 			available = append(available, probe.Location)
 		}
 	}
+	ipv6Route := kind == "route" && ip.Is6()
 	var selected []Selection
 	for i, carrier := range carriers {
+		if ipv6Route {
+			// The probes endpoint does not expose address-family support. Let the
+			// measurement API select a compatible probe across cities for each ASN.
+			before := len(selected)
+			for _, asn := range carrier.ASNs {
+				if slices.ContainsFunc(available, func(probe Location) bool { return probe.ASN == asn }) {
+					selected = append(selected, Selection{Location{Country: "CN", ASN: asn}, 1})
+				}
+			}
+			if len(selected) == before {
+				rows[i].Error = "当前没有可用的运营商探针"
+			}
+			continue
+		}
 		source := selectNetworkTestProbe(available, carrier)
 		if source.ASN == 0 {
 			rows[i].Error = "当前没有可用的运营商探针"
@@ -146,9 +161,39 @@ func RunGlobalping(ctx context.Context, client *http.Client, kind, host string, 
 			return RowsError(rows, networkTestProviderError("读取 Globalping 结果", err))
 		}
 		if measurement.Status != "in-progress" {
+			if ipv6Route {
+				chooseIPv6RouteResults(rows, carriers, measurement.Results)
+			}
 			populateGlobalpingNetworkRows(rows, measurement.Results)
 			return rows
 		}
+	}
+}
+
+func chooseIPv6RouteResults(rows []model.AgentNetworkTestPath, carriers []Carrier, results []globalpingNetworkResult) {
+	var locations, finished []Location
+	for _, result := range results {
+		if result.Probe.Country != "CN" {
+			continue
+		}
+		locations = append(locations, result.Probe)
+		if result.Result.Status == "finished" && (len(result.Result.Hops) > 0 || result.Result.Stats.Total > 0) {
+			finished = append(finished, result.Probe)
+		}
+	}
+	for i, carrier := range carriers {
+		if rows[i].Error != "" {
+			continue
+		}
+		probe := selectNetworkTestProbe(finished, carrier)
+		if probe.ASN == 0 {
+			probe = selectNetworkTestProbe(locations, carrier)
+		}
+		if probe.ASN == 0 {
+			rows[i].Error = "当前没有返回结果的 IPv6 运营商探针"
+			continue
+		}
+		rows[i].City, rows[i].SourceASN = probe.City, probe.ASN
 	}
 }
 

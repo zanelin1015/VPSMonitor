@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,6 +18,155 @@ import (
 	"bridge-core/internal/networktest"
 	"bridge-core/internal/store"
 )
+
+func TestAgentIPv6RouteEndpoints(t *testing.T) {
+	const clientIP = "2606:4700:4700::1111"
+	const ingressIP = "2001:4860:4860::8888"
+	for _, tc := range []struct {
+		name, access, address, client, target string
+		back                                  bool
+	}{
+		{name: "IPv4 only", access: "direct", address: "1.1.1.1"},
+		{name: "direct dual stack", access: "direct", address: "1.1.1.1", client: clientIP, target: clientIP, back: true},
+		{name: "direct IPv6 entrance", access: "direct", address: ingressIP, target: ingressIP, back: true},
+		{name: "mapped IPv6 entrance", access: "nat", address: ingressIP, target: ingressIP},
+		{name: "mapped IPv4 entrance on dual stack Client", access: "nat", address: "1.1.1.1", client: clientIP, back: true},
+		{name: "mapped dual stack", access: "nat", address: ingressIP, client: clientIP, target: ingressIP, back: true},
+		{name: "private IPv6", access: "direct", client: "fd12::1"},
+		{name: "no public access", access: "none", address: ingressIP, client: clientIP},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			agent := model.AgentRecord{Config: model.ManagedAgentConfig{Entry: model.AgentEntryConfig{
+				Connection: model.EntryConnectionConfig{PublicAddress: tc.address, PublicAccess: tc.access},
+			}}}
+			target, back := agentIPv6RouteEndpoints(context.Background(), agent, model.VPSSummary{PublicIPv6: tc.client})
+			if target != tc.target || back != tc.back {
+				t.Fatalf("got target %q and return %v", target, back)
+			}
+			if tc.address == ingressIP && agentNetworkTestTarget(agent, model.VPSSummary{}) != "" {
+				t.Fatal("an IPv6-only entrance must not be sent as an IPv4 target")
+			}
+		})
+	}
+}
+
+func TestAgentRouteCheckAddsIPv6ToPreviouslyClassifiedClient(t *testing.T) {
+	db, err := store.NewSQLiteStore(filepath.Join(t.TempDir(), "bridge.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	const agentID, ingress, returnIP = "dual-stack", "2606:4700:4700::1111", "240e:96c:6000:2100::cf"
+	if _, err := testRegisterAgent(db, model.AgentRegisterRequest{AgentID: agentID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testUpdateAgentConfig(db, agentID, model.ManagedAgentConfig{
+		Tags: []string{"CN2"}, Entry: model.AgentEntryConfig{Connection: model.EntryConnectionConfig{PublicAddress: "1.1.1.1"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	purposes := []string{model.AgentPurposeXrayLine}
+	if err := db.UpdateAgentClassifications([]string{agentID}, model.AgentClassificationPatch{Purposes: &purposes}, "admin"); err != nil {
+		t.Fatal(err)
+	}
+	old := completedRouteFixture(nil)
+	old.Outcome = "recognized"
+	old.Results[0].RouteType, old.Results[0].Lines = "optimized", []string{"CN2"}
+	if claimed, err := db.ClaimAgentRouteCheck(agentID, *old); err != nil || !claimed {
+		t.Fatalf("seed IPv4 route: %t, %v", claimed, err)
+	}
+
+	previousHTTP := networkTestHTTP
+	t.Cleanup(func() { networkTestHTTP = previousHTTP })
+	networkTestHTTP = &http.Client{Transport: supportRoundTripFunc(func(r *http.Request) (*http.Response, error) {
+		var body string
+		switch r.URL.Path {
+		case "/v1/probes":
+			body = `[{"location":{"country":"CN","city":"Shanghai","asn":4812}},{"location":{"country":"CN","city":"Hangzhou","asn":4134}}]`
+		case "/v1/measurements":
+			var request struct {
+				Type, Target string
+				Locations    []map[string]any
+			}
+			if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+				return nil, err
+			}
+			if request.Type != "mtr" || request.Target != ingress || len(request.Locations) != 2 || request.Locations[0]["city"] != nil {
+				return nil, fmt.Errorf("unexpected IPv6 measurement: %+v", request)
+			}
+			body = `{"id":"mtr6"}`
+		case "/v1/measurements/mtr6":
+			body = `{"status":"finished","results":[{"probe":{"country":"CN","city":"Hangzhou","asn":4134},"result":{"status":"finished","resolvedAddress":"` + ingress + `","hops":[{"resolvedAddress":"240e:1::9","asn":[4809]},{"resolvedAddress":"` + ingress + `","stats":{"total":3,"rcv":3,"avg":100}}]}}]}`
+		case "/data/network-info/data.json":
+			body = `{"data":{"asns":["4809"]}}`
+		default:
+			return nil, fmt.Errorf("unexpected endpoint %s", r.URL)
+		}
+		return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+	})}
+	app := &App{store: db, routeCheckSlots: make(chan struct{}, 2), config: config.ServerConfig{
+		NetworkTestReturnTargetsIPv6: map[string]string{"telecom": returnIP, "unicom": "1.1.1.1", "mobile": "1.1.1.1"},
+	}}
+	agent, _, err := db.GetAgent(agentID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot := model.AgentSnapshot{AgentID: agentID, OS: "linux", Summary: model.VPSSummary{PublicIPv6: ingress}}
+	if err := db.SaveSnapshot(snapshot); err != nil {
+		t.Fatal(err)
+	}
+	app.maybeStartAgentRouteCheck(agent.Config, snapshot)
+	var action model.XUIAction
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline); time.Sleep(10 * time.Millisecond) {
+		actions, err := db.ListXUIActions(agentID, 5)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(actions) > 0 {
+			action = actions[0]
+			break
+		}
+	}
+	command, _ := action.Payload["command"].(string)
+	if !strings.Contains(command, "mtr -6") || !strings.Contains(command, returnIP) || strings.Contains(command, "1.1.1.1") {
+		t.Errorf("unexpected IPv6 return command: %q", command)
+	}
+	if _, err := db.CompleteXUIAction(agentID, action.ID, model.XUIActionResultRequest{
+		Status: model.XUIActionStatusSucceeded, Result: map[string]any{
+			"stdout": "VPSMONITOR_NETWORK_TEST telecom trace\n1 240e:1::9  1 ms\n2 " + returnIP + "  2 ms\n" +
+				"VPSMONITOR_NETWORK_TEST telecom ping\n5 packets transmitted, 5 received, 0% packet loss\n",
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for deadline := time.Now().Add(5 * time.Second); len(app.routeCheckSlots) != 0 && time.Now().Before(deadline); {
+		time.Sleep(10 * time.Millisecond)
+	}
+	ipv6, err := db.GetAgentNetworkTest(agentID, "route6")
+	if err != nil || ipv6 == nil || ipv6.IPVersion != 6 || ipv6.CompletedAt == nil || len(ipv6.Results) != 6 {
+		t.Fatalf("unexpected IPv6 route: %+v, %v", ipv6, err)
+	}
+	if forward, back := ipv6.Results[0], ipv6.Results[3]; forward.City != "Hangzhou" || forward.Stats == nil ||
+		back.Target != returnIP || back.Stats == nil || len(back.Hops) != 2 || ipv6.Results[4].Error == "" {
+		t.Fatalf("unexpected carrier results: %+v", ipv6.Results)
+	}
+	plan := planAgentRouteRetry(ipv6)
+	if len(plan.forward) != 2 || len(plan.back) != 2 || plan.forward[0].Name != "unicom" {
+		t.Fatalf("unexpected IPv6 retry plan: %+v", plan)
+	}
+	if claimed, err := db.ClaimAgentRouteRetry(agentID, *ipv6, time.Now().UTC()); err != nil || !claimed {
+		t.Fatalf("claim IPv6 retry: %t, %v", claimed, err)
+	}
+	ipv4, err := db.GetAgentNetworkTest(agentID, "route")
+	if err != nil || ipv4 == nil || ipv4.RetryStartedAt != nil || !ipv4.StartedAt.Equal(old.StartedAt) {
+		t.Fatalf("existing IPv4 route affected: %+v, %v", ipv4, err)
+	}
+	view := model.GlobalDashboardView{Agents: []model.DashboardAgentView{{AgentID: agentID}}}
+	app.populateDashboardRouteChecks(model.AdminUser{Role: model.AdminRoleRoot}, &view)
+	if paths := view.Agents[0].RoutePaths; len(paths) != 7 || paths[0].IPVersion == 6 || paths[1].IPVersion != 6 {
+		t.Fatalf("unexpected dashboard route summaries: %+v", paths)
+	}
+}
 
 func TestNetworkTestClassificationUsesIntermediateEvidence(t *testing.T) {
 	target := "1.1.1.1"

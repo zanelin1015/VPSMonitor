@@ -3,6 +3,7 @@ package model
 import "time"
 
 type AgentNetworkTest struct {
+	IPVersion      int                    `json:"ip_version,omitempty"`
 	Target         string                 `json:"target"`
 	StartedAt      time.Time              `json:"started_at"`
 	CompletedAt    *time.Time             `json:"completed_at,omitempty"`
@@ -12,6 +13,13 @@ type AgentNetworkTest struct {
 	Outcome        string                 `json:"outcome,omitempty"`
 	Issues         []string               `json:"issues,omitempty"`
 	LastRetry      *AgentNetworkRetry     `json:"last_retry,omitempty"`
+}
+
+func AgentRouteTestKind(ipVersion int) string {
+	if ipVersion == 6 {
+		return "route6"
+	}
+	return "route"
 }
 
 type AgentNetworkRetry struct {
@@ -41,6 +49,7 @@ type AgentNetworkTestPath struct {
 }
 
 type AgentRoutePathSummary struct {
+	IPVersion int      `json:"ip_version,omitempty"`
 	Carrier   string   `json:"carrier"`
 	Direction string   `json:"direction"`
 	Lines     []string `json:"lines,omitempty"`

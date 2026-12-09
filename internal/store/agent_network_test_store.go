@@ -37,11 +37,11 @@ func (s *SQLiteStore) ClaimAgentRouteRetry(agentID string, previous model.AgentN
 	write, err := s.db.Exec(`
 		UPDATE agent_network_tests
 		SET result_json = json_set(result_json, '$.retry_started_at', ?)
-		WHERE agent_id = ? AND kind = 'route'
+		WHERE agent_id = ? AND kind = ?
 		AND json_extract(result_json, '$.started_at') = ?
 		AND json_extract(result_json, '$.completed_at') = ?
 		AND COALESCE(json_extract(result_json, '$.retry_started_at'), '') = ?
-	`, startedAt.Format(time.RFC3339Nano), agentID, previous.StartedAt.Format(time.RFC3339Nano),
+	`, startedAt.Format(time.RFC3339Nano), agentID, model.AgentRouteTestKind(previous.IPVersion), previous.StartedAt.Format(time.RFC3339Nano),
 		previous.CompletedAt.Format(time.RFC3339Nano), previousRetry)
 	if err != nil {
 		return false, err
@@ -50,13 +50,13 @@ func (s *SQLiteStore) ClaimAgentRouteRetry(agentID string, previous model.AgentN
 	return count == 1, err
 }
 
-func (s *SQLiteStore) ListCompletedAgentRouteChecks() (map[string]model.AgentNetworkTest, error) {
-	rows, err := s.db.Query(`SELECT agent_id, result_json FROM agent_network_tests WHERE kind = 'route'`)
+func (s *SQLiteStore) ListCompletedAgentRouteChecks() (map[string][]model.AgentNetworkTest, error) {
+	rows, err := s.db.Query(`SELECT agent_id, result_json FROM agent_network_tests WHERE kind IN ('route', 'route6') ORDER BY kind`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	results := make(map[string]model.AgentNetworkTest)
+	results := make(map[string][]model.AgentNetworkTest)
 	for rows.Next() {
 		var agentID, raw string
 		if err := rows.Scan(&agentID, &raw); err != nil {
@@ -67,7 +67,7 @@ func (s *SQLiteStore) ListCompletedAgentRouteChecks() (map[string]model.AgentNet
 			return nil, err
 		}
 		if run.CompletedAt != nil {
-			results[agentID] = run
+			results[agentID] = append(results[agentID], run)
 		}
 	}
 	return results, rows.Err()
@@ -80,9 +80,9 @@ func (s *SQLiteStore) ClaimAgentRouteCheck(agentID string, result model.AgentNet
 	}
 	write, err := s.db.Exec(`
 		INSERT INTO agent_network_tests (agent_id, kind, result_json)
-		SELECT agent_id, 'route', ? FROM agents WHERE agent_id = ?
+		SELECT agent_id, ?, ? FROM agents WHERE agent_id = ?
 		ON CONFLICT(agent_id, kind) DO NOTHING
-	`, string(raw), agentID)
+	`, model.AgentRouteTestKind(result.IPVersion), string(raw), agentID)
 	if err != nil {
 		return false, err
 	}
@@ -110,13 +110,13 @@ func (s *SQLiteStore) FinishAgentRouteCheck(agentID string, result model.AgentNe
 	defer tx.Rollback()
 	write, err := tx.Exec(`
 		UPDATE agent_network_tests SET result_json = ?
-		WHERE agent_id = ? AND kind = 'route'
+		WHERE agent_id = ? AND kind = ?
 		AND json_extract(result_json, '$.started_at') = json_extract(?, '$.started_at')
 		AND CASE WHEN ? IS NULL THEN
 			json_extract(result_json, '$.retry_started_at') IS NULL
 			AND COALESCE(json_extract(result_json, '$.outcome'), '') = ''
 		ELSE json_extract(result_json, '$.retry_started_at') = ? END
-	`, string(raw), agentID, string(raw), retryStartedAt, retryStartedAt)
+	`, string(raw), agentID, model.AgentRouteTestKind(result.IPVersion), string(raw), retryStartedAt, retryStartedAt)
 	if err != nil {
 		return false, err
 	}
@@ -127,8 +127,11 @@ func (s *SQLiteStore) FinishAgentRouteCheck(agentID string, result model.AgentNe
 	if err != nil {
 		return false, err
 	}
-	reportResult := found && ((!isRetry && record.Config.NeedsRouteCheck()) || (isRetry && record.Config.AllowsRouteRetry()))
-	if reportResult && len(lines) > 0 && !slices.Equal(record.Config.Entry.Classification.NetworkLines, lines) {
+	reportResult := found && ((!isRetry && result.IPVersion != 6 && record.Config.NeedsRouteCheck()) ||
+		((isRetry || result.IPVersion == 6) && record.Config.AllowsRouteRetry()))
+	// IPv6 recognition is shown with its route results. The shared classification
+	// remains the source of the original IPv4 tags and manually assigned lines.
+	if reportResult && result.IPVersion != 6 && len(lines) > 0 && !slices.Equal(record.Config.Entry.Classification.NetworkLines, lines) {
 		before := record.Config
 		classification := *before.Entry.Classification
 		classification.NetworkLines = lines
