@@ -1,6 +1,8 @@
 package server
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
 	"testing"
@@ -144,17 +146,72 @@ func TestBuildMihomoSubscriptionUsesManualProxyAsDefault(t *testing.T) {
 	assertContains(t, content, `name: "unclassified-node"`)
 }
 
-func TestBuildMihomoSubscriptionRemovesJapanAndKoreaNodes(t *testing.T) {
+func TestBuildMihomoSubscriptionIncludesAllAuthorizedRegions(t *testing.T) {
 	links := []model.CustomerLinkView{
 		{AssignmentID: 1, EntryClientName: "JP-Tokyo", ImportURL: "ss://YWVzLTI1Ni1nY206cGFzcw@jp.example.com:8388#JP-Tokyo", Resolved: true},
 		{AssignmentID: 2, EntryClientName: "KR-Seoul", ImportURL: "ss://YWVzLTI1Ni1nY206cGFzcw@kr.example.com:8388#KR-Seoul", Resolved: true},
 		{AssignmentID: 3, EntryClientName: "HK-Node", ImportURL: "ss://YWVzLTI1Ni1nY206cGFzcw@hk.example.com:8388#HK-Node", Resolved: true},
 	}
 	content := buildMihomoSubscription(model.CustomerUser{}, links)
-	if strings.Contains(content, "JP-Tokyo") || strings.Contains(content, "KR-Seoul") {
-		t.Fatalf("removed region nodes should not be emitted:\n%s", content)
+	for _, name := range []string{"JP-Tokyo", "KR-Seoul", "HK-Node"} {
+		assertContains(t, content, `name: "`+name+`"`)
+		assertContains(t, content, `      - "`+name+`"`)
 	}
-	assertContains(t, content, `name: "HK-Node"`)
+}
+
+func TestCustomerSubscriptionDeliversAssignedJapanIPv6Node(t *testing.T) {
+	f := newCustomerOwnerFixture(t)
+	f.app.realtime = newRealtimeHub()
+	tt := f.customer(f.root, "TT", nil)
+	other := f.customer(f.root, "other-customer", nil)
+	const agentID, address = "nnb-jp", "2001:db8::42"
+	const clientID = "11111111-1111-4111-8111-111111111111"
+	if _, err := testRegisterAgent(f.s, model.AgentRegisterRequest{AgentID: agentID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testUpdateAgentConfig(f.s, agentID, model.ManagedAgentConfig{
+		CustomerDisplayName: "NNB-JP",
+		Entry: model.AgentEntryConfig{Connection: model.EntryConnectionConfig{
+			PublicAccess: "direct", PublicAddress: address,
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.s.SaveSnapshot(model.AgentSnapshot{AgentID: agentID, XUI: &model.XUISnapshot{
+		Inbounds: []map[string]any{{
+			"id": 7, "tag": "vless-in", "enable": true, "protocol": "vless", "port": 443,
+			"settings": `{"clients":[{"id":"` + clientID + `","email":"tt-nnb","enable":true}]}`,
+		}},
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.CreateCustomerAssignment(tt.ID, model.CustomerAssignmentRequest{
+		AgentID: agentID, InboundID: 7, InboundTag: "vless-in", ClientID: clientID, ClientEmail: "tt-nnb", PublicClientName: "NNB-JP",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	subscription := func(customerID int64) string {
+		t.Helper()
+		token, err := f.s.EnsureCustomerSubscriptionToken(customerID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/customer/subscription/"+url.PathEscape(token)+"/clash.yaml", nil)
+		response := httptest.NewRecorder()
+		f.app.Handler().ServeHTTP(response, req)
+		if response.Code != http.StatusOK {
+			t.Fatalf("subscription returned %d", response.Code)
+		}
+		return response.Body.String()
+	}
+	content := subscription(tt.ID)
+	assertContains(t, content, `name: "NNB-JP"`)
+	assertContains(t, content, `server: "`+address+`"`)
+	assertContains(t, content, `      - "NNB-JP"`)
+	if strings.Contains(subscription(other.ID), `name: "NNB-JP"`) {
+		t.Fatal("unassigned customer received the proxy")
+	}
 }
 
 func TestBuildMihomoSubscriptionUsesAssignmentFrontProxyGroup(t *testing.T) {
@@ -196,9 +253,8 @@ func TestBuildMihomoSubscriptionUsesAssignmentFrontProxyGroup(t *testing.T) {
 	assertContains(t, content, `name: "CS1 前置代理"`)
 	assertContains(t, content, `type: select`)
 	assertContains(t, content, `      - "HK IEPL"`)
-	if strings.Contains(content, `name: "JP IEPL"`) || strings.Contains(content, `      - "JP IEPL"`) {
-		t.Fatalf("removed-region front proxy should not be included:\n%s", content)
-	}
+	assertContains(t, content, `name: "JP IEPL"`)
+	assertContains(t, content, `      - "JP IEPL"`)
 	if strings.Contains(content, `name: "CS2 前置代理"`) {
 		t.Fatalf("link without front proxies should not get a front proxy group:\n%s", content)
 	}
@@ -226,10 +282,9 @@ func TestMihomoProxyRegionMatching(t *testing.T) {
 	}{
 		{name: "HK-SS", region: mihomoProxyRegionHK, want: true},
 		{name: "US-ATT", region: mihomoProxyRegionUS, want: true},
-		{name: "JP-Tokyo", region: mihomoProxyRegionJP, want: true},
 		{name: "普通节点", region: mihomoProxyRegionHK, want: false},
 		{name: "Netflix-US", region: mihomoProxyRegionNetflix, want: true},
-		{name: "JP-Tokyo", region: mihomoProxyRegionJP, want: true},
+		{name: "NNB-JP", region: mihomoProxyRegionUS, want: false},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -242,7 +297,8 @@ func TestMihomoProxyRegionMatching(t *testing.T) {
 
 func TestBuildMihomoSubscriptionUsesThirdPartyDNSHeader(t *testing.T) {
 	content := buildMihomoSubscription(model.CustomerUser{Username: "alice"}, nil)
-	assertContains(t, content, "dns:\n  enable: true")
+	assertContains(t, content, "\nipv6: true\n")
+	assertContains(t, content, "dns:\n  enable: true\n  ipv6: true\n")
 	assertContains(t, content, "port: 7890")
 	assertContains(t, content, "socks-port: 7891")
 	assertContains(t, content, "bind-address: \"*\"")

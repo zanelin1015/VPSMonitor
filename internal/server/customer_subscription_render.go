@@ -42,11 +42,9 @@ type mihomoProxyRegion string
 
 const (
 	mihomoProxyRegionHK      mihomoProxyRegion = "hk"
-	mihomoProxyRegionJP      mihomoProxyRegion = "jp"
 	mihomoProxyRegionUS      mihomoProxyRegion = "us"
 	mihomoProxyRegionSG      mihomoProxyRegion = "sg"
 	mihomoProxyRegionTW      mihomoProxyRegion = "tw"
-	mihomoProxyRegionKR      mihomoProxyRegion = "kr"
 	mihomoProxyRegionNetflix mihomoProxyRegion = "netflix"
 )
 
@@ -79,10 +77,6 @@ func filterMihomoProxies(proxies []mihomoProxy, region mihomoProxyRegion) []miho
 	return filtered
 }
 
-func mihomoProxyIsRemovedRegion(name string) bool {
-	return mihomoProxyMatchesRegion(name, mihomoProxyRegionJP) || mihomoProxyMatchesRegion(name, mihomoProxyRegionKR)
-}
-
 func mihomoProxyMatchesRegion(name string, region mihomoProxyRegion) bool {
 	name = strings.ToLower(strings.TrimSpace(name))
 	if name == "" {
@@ -92,16 +86,12 @@ func mihomoProxyMatchesRegion(name string, region mihomoProxyRegion) bool {
 	switch region {
 	case mihomoProxyRegionHK:
 		keywords = []string{"港", "hk", "hong kong", "hongkong"}
-	case mihomoProxyRegionJP:
-		keywords = []string{"日本", "川日", "东京", "大阪", "泉日", "埼玉", "沪日", "深日", "jp", "japan"}
 	case mihomoProxyRegionUS:
 		keywords = []string{"美", "波特兰", "达拉斯", "俄勒冈", "凤凰城", "费利蒙", "硅谷", "拉斯维加斯", "洛杉矶", "圣何塞", "圣克拉拉", "西雅图", "芝加哥", "us", "united states"}
 	case mihomoProxyRegionSG:
 		keywords = []string{"新加坡", "坡", "狮城", "sg", "singapore"}
 	case mihomoProxyRegionTW:
 		keywords = []string{"台", "新北", "彰化", "tw", "taiwan"}
-	case mihomoProxyRegionKR:
-		keywords = []string{"kr", "korea", "kor", "首尔", "韩", "韓"}
 	case mihomoProxyRegionNetflix:
 		keywords = []string{"nf", "奈飞", "解锁", "netflix", "media"}
 	default:

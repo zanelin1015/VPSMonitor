@@ -155,9 +155,6 @@ func buildMihomoSubscription(user model.CustomerUser, links []model.CustomerLink
 				proxy.matchName = customerIEPLName(entrance.IEPLEntry, entrance.IEPLExit)
 			}
 		}
-		if mihomoProxyIsRemovedRegion(proxy.matchName) {
-			continue
-		}
 		configureMihomoRealityHandshake(&proxy, link.XrayVersion)
 		frontNames := make([]string, 0, len(link.FrontProxies))
 		for _, frontProxy := range link.FrontProxies {
@@ -169,9 +166,6 @@ func buildMihomoSubscription(user model.CustomerUser, links []model.CustomerLink
 				frontName = uniqueSubscriptionName(firstNonEmptyString(frontProxy.Name, "前置代理"), names)
 				parsed, ok := parseMihomoProxy(frontProxy.ShareURL, frontName)
 				if !ok {
-					continue
-				}
-				if mihomoProxyIsRemovedRegion(parsed.Name) {
 					continue
 				}
 				proxies = append(proxies, parsed)
