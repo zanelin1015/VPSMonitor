@@ -86,24 +86,9 @@ func (a *App) handleCustomerEntrances(w http.ResponseWriter, r *http.Request, cu
 }
 
 func customerEntranceOptions(req customerEntranceSelection, records []model.AgentRecord, context forwardedOverviewContext, assignments []model.CustomerAssignment) ([]customerEntranceOption, error) {
-	xray := context.targetOverviewByAgent[req.XrayAgentID]
-	if xray == nil || req.InboundID <= 0 || (req.ClientID == "" && req.ClientEmail == "") {
-		return nil, fmt.Errorf("请选择已上报的 Xray 入站和客户端")
-	}
-	var target model.XUIClientView
-	for _, client := range xray.Clients {
-		if client.InboundID != req.InboundID {
-			continue
-		}
-		if (req.ClientID != "" && client.ClientID == req.ClientID) || (req.ClientID == "" && strings.EqualFold(req.ClientEmail, client.Email)) {
-			if target.InboundID > 0 {
-				return nil, fmt.Errorf("Xray 客户端无法唯一识别")
-			}
-			target = client
-		}
-	}
-	if target.InboundID == 0 {
-		return nil, fmt.Errorf("所选 Xray 客户端不存在")
+	target, err := uniqueXrayClient(context.targetOverviewByAgent[req.XrayAgentID], req.InboundID, req.ClientID, req.ClientEmail)
+	if err != nil {
+		return nil, err
 	}
 	sourceURL := firstNonEmptyString(target.ImportURL, context.templateURLs[req.XrayAgentID][customerAssignmentKey(req.XrayAgentID, target.InboundID, target.Email)])
 	options := make([]customerEntranceOption, 0)
@@ -130,9 +115,9 @@ func customerEntranceOptions(req customerEntranceSelection, records []model.Agen
 			if endpoint.Error != "" || rewriteCustomerImportURL(sourceURL, endpoint.Host, endpoint.Port) == "" {
 				continue
 			}
-			tag := realmForwardedInboundTag(rule.realm, target)
+			tag := realmForwardedInboundTag(rule.realm, *target)
 			if rule.kind == "haproxy" {
-				tag = haProxyForwardedInboundTag(rule.haproxy, target)
+				tag = haProxyForwardedInboundTag(rule.haproxy, *target)
 			}
 			name := firstNonEmptyString(rule.publication.Name, agent.CustomerDisplayName, agent.AgentName, agent.AgentID)
 			request := model.CustomerAssignmentRequest{AgentID: agent.AgentID, InboundID: port, InboundTag: tag, ClientID: target.ClientID,

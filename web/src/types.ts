@@ -572,19 +572,9 @@ export interface FrontProxyNodeView {
   enabled: boolean
 }
 
-export interface CustomerAssignmentDraft {
-  agent_id: string
-  inbound_id: number
-  inbound_tag?: string
-  client_id?: string
-  client_email?: string
-  price_mode?: 'inherit' | 'override'
-  public_client_name?: string
-  revenue_amount?: number
-  revenue_currency?: 'CNY' | 'USDT'
-  revenue_cycle?: 'month' | 'quarter' | 'semiannual' | 'year'
-  front_proxy_node_ids?: number[]
-}
+export type CustomerAssignmentDraft = Pick<CustomerAssignment,
+  'agent_id' | 'inbound_id' | 'inbound_tag' | 'client_id' | 'client_email' | 'public_client_name'
+>
 
 export interface CustomerAdminView extends CustomerUser {
   assignments: CustomerAssignment[]

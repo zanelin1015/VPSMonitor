@@ -2,8 +2,6 @@ import type { Dispatch, SetStateAction } from 'react'
 
 import type {
   AdminUser,
-  CustomerAssignment,
-  CustomerAssignmentDraft,
   DashboardAgentView,
   TelegramBot,
   UpdateLatestInfo,
@@ -28,7 +26,6 @@ import {
   TelegramBotSettingsModal,
   XUIActionModal,
 } from './AdminModals'
-import { CustomerManagementModal } from './CustomerManagementModal'
 import type { NodeImportTarget } from '../lib/nodeImport'
 
 interface AccountFormState {
@@ -54,8 +51,6 @@ export interface ConsoleModalsProps {
   clientInstallOpenWrtCommand: string
   clientInstallWindowsCMDCommand: string
   clientInstallWindowsPowerShellCommand: string
-  customerModalOpen: boolean
-  customerAssignmentDraft: CustomerAssignmentDraft | null
   editingTelegramBotId: number | null
   importURLClient: XUIClientView | null
   nodeImportTarget: NodeImportTarget
@@ -86,14 +81,10 @@ export interface ConsoleModalsProps {
   onClientInstallFormChange: Dispatch<SetStateAction<ClientInstallCommandForm>>
   onCloseAccount: () => void
   onCloseClientInstall: () => void
-  onCloseCustomerModal: () => void
-  onCustomerAssignmentDraftApplied: () => void
   onCloseImportURL: () => void
   onCloseTelegramBot: () => void
   onCloseUpdateModal: () => void
   onCloseXUIActionModal: () => void
-  onConfigChanged?: (agentID?: string) => void | Promise<void>
-  onOpenCustomerAssignment?: (assignment: CustomerAssignment) => void
   onCopyClientInstallCommand: (command: string) => void
   onCopyImportURL: (client: XUIClientView) => void
   onDeleteTelegramBot: (id: number) => void
@@ -131,8 +122,6 @@ export function ConsoleModals(props: ConsoleModalsProps) {
     clientInstallOpenWrtCommand,
     clientInstallWindowsCMDCommand,
     clientInstallWindowsPowerShellCommand,
-    customerModalOpen,
-    customerAssignmentDraft,
     editingTelegramBotId,
     importURLClient,
     nodeImportTarget,
@@ -163,14 +152,10 @@ export function ConsoleModals(props: ConsoleModalsProps) {
     onClientInstallFormChange,
     onCloseAccount,
     onCloseClientInstall,
-    onCloseCustomerModal,
-    onCustomerAssignmentDraftApplied,
     onCloseImportURL,
     onCloseTelegramBot,
     onCloseUpdateModal,
     onCloseXUIActionModal,
-    onConfigChanged,
-    onOpenCustomerAssignment,
     onCopyClientInstallCommand,
     onCopyImportURL,
     onDeleteTelegramBot,
@@ -249,17 +234,6 @@ export function ConsoleModals(props: ConsoleModalsProps) {
         onEditIDChange={onTelegramBotEditIDChange}
         onDelete={onDeleteTelegramBot}
         onTest={onTestTelegramBot}
-      />
-
-      <CustomerManagementModal
-        open={customerModalOpen}
-        agents={agents}
-        adminUser={adminUser}
-        initialAssignment={customerAssignmentDraft}
-        onInitialAssignmentApplied={onCustomerAssignmentDraftApplied}
-        onClose={onCloseCustomerModal}
-        onConfigChanged={onConfigChanged}
-        onOpenAssignment={onOpenCustomerAssignment}
       />
 
       <XUIActionModal

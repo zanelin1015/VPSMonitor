@@ -2,7 +2,9 @@ import type { CustomerAdminView } from '../types'
 
 export type CustomerSearchScope = 'account' | 'assignment'
 
-export function customerMatchesSearch(customer: CustomerAdminView, query: string, scope: CustomerSearchScope = 'account') {
+type SearchableCustomer = Pick<CustomerAdminView, 'username' | 'display_name'> & Partial<Pick<CustomerAdminView, 'assignments'>>
+
+export function customerMatchesSearch(customer: SearchableCustomer, query: string, scope: CustomerSearchScope = 'account') {
   const keyword = query.trim().toLocaleLowerCase()
   if (!keyword) return true
 

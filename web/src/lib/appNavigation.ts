@@ -33,7 +33,6 @@ interface AppNavigationHandlersOptions {
   setActiveTabKey: TabSetter
   loadTopology: TopologyLoader
   runTransition: TransitionRunner
-  setCustomerModalOpen: Dispatch<SetStateAction<boolean>>
   setCustomerAuthorizationDraft: Dispatch<SetStateAction<CustomerAssignmentDraft | null>>
 }
 
@@ -84,7 +83,6 @@ export function createAppNavigationHandlers(options: AppNavigationHandlersOption
     setActiveTabKey,
     loadTopology,
     runTransition,
-    setCustomerModalOpen,
     setCustomerAuthorizationDraft,
   } = options
 
@@ -193,7 +191,6 @@ export function createAppNavigationHandlers(options: AppNavigationHandlersOption
       if (!assignment.agent_id) {
         return
       }
-      setCustomerModalOpen(false)
       setActiveAdminPage('assets')
       setAgentHealthFilter('all')
       setTopologyVisible(false)

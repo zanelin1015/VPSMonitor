@@ -257,7 +257,7 @@ export function buildCustomerManagementTables({
       render: (_, record) => (
         <Space size={6} wrap>
           <Button size="small" onClick={() => openAssignmentManagerModal(record)}>管理链路</Button>
-          <Button size="small" icon={<CopyOutlined />} disabled={!record.enabled} onClick={() => openCustomerSubscriptionModal(record)}>导出 Clash</Button>
+          {renderSubscriptionButton(record)}
           <Popconfirm title={`将 ${record.username} 的密码初始化为 ${DEFAULT_ACCOUNT_PASSWORD}？`} okText="初始化" cancelText="取消" onConfirm={() => void resetCustomerPassword(record.id)}>
             <Button size="small" icon={<SyncOutlined />} loading={resettingCustomerID === record.id}>初始化密码</Button>
           </Popconfirm>
@@ -439,10 +439,18 @@ export function buildCustomerManagementTables({
     )
   }
 
+  function renderSubscriptionButton(record: CustomerAdminView) {
+    return (
+      <Button size="small" icon={<CopyOutlined />} disabled={!record.enabled} title="复制 Clash/Mihomo 订阅" onClick={() => openCustomerSubscriptionModal(record)}>
+        导出订阅
+      </Button>
+    )
+  }
+
   function renderCustomerOtherActions(record: CustomerAdminView) {
     return (
       <>
-        <Button size="small" icon={<CopyOutlined />} disabled={!record.enabled} onClick={() => openCustomerSubscriptionModal(record)}>导出 Clash</Button>
+        {renderSubscriptionButton(record)}
         <Popconfirm title={`将 ${record.username} 的密码初始化为 ${DEFAULT_ACCOUNT_PASSWORD}？`} okText="初始化" cancelText="取消" onConfirm={() => void resetCustomerPassword(record.id)}>
           <Button size="small" icon={<SyncOutlined />} loading={resettingCustomerID === record.id}>初始化密码</Button>
         </Popconfirm>

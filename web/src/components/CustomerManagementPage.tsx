@@ -3,10 +3,10 @@ import { useAccountDirectory } from '../hooks/useAccountDirectory';
 import { useAssignmentBindingOverviews } from '../hooks/useAssignmentBindingOverviews';
 import { AreaAccountPanel } from './AreaAccountPanel';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { App as AntdApp, Button, Card, Empty, Input, Modal, Select, Space, Table, Typography } from 'antd';
+import { App as AntdApp, Button, Card, Empty, Input, Select, Space, Table, Typography } from 'antd';
 import { PlusOutlined, ReloadOutlined, SyncOutlined } from '@ant-design/icons';
 
-import type { AdminUser, AreaManagerAdminView, AreaManagerAssignment, CustomerAdminView, CustomerAssignment, CustomerAssignmentDraft, CustomerAssignmentSourceView, DashboardAgentView, XUIClientView, XUINodeView, XUIOverview } from '../types';
+import type { AdminUser, AreaManagerAdminView, AreaManagerAssignment, CustomerAdminView, CustomerAssignment, CustomerAssignmentSourceView, DashboardAgentView, XUIClientView, XUINodeView, XUIOverview } from '../types';
 import { fetchJSON } from '../lib/appHelpers';
 import { agentAssignmentRoles } from '../lib/agentClassification';
 import { customerMatchesSearch, type CustomerSearchScope } from '../lib/customerSearch';
@@ -16,7 +16,8 @@ import { useCompactLayout } from '../hooks/useCompactLayout';
 import { buildCustomerManagementTables } from './CustomerManagementTables';
 import { CustomerAssignmentManagerCard } from './CustomerAssignmentManagerCard';
 import { AdminHelpHint } from './AdminHelpHint';
-import { DEFAULT_ACCOUNT_PASSWORD, type AreaBatchAssignmentFormState, type AreaManagerAssignmentDraft, type AreaManagerFormState, type AssignmentFormState, type ManagementTabKey, areaAssignmentDraftFromTargetOption, areaAssignmentKey, assignmentFormFromAssignment, assignmentFormFromDraft, assignmentMatchesInbound, billingFormPatch, buildAreaAssignmentTreeData, buildAssignmentTargetOptions, buildClientAssignmentTreeData, buildRealmGrantOptions, clientBilling, clientKey, clientLabel, defaultPublicClientName, defaultPublicNodeName, dedupeAreaManagerAssignmentDrafts, emptyAreaBatchAssignmentForm, emptyAreaManagerForm, emptyAssignmentForm, emptyCustomerForm, findMatchingAssignment, findRealmTargetNode, firstRealmAssignmentAgentID, isRealmAssignmentDraft, nodeKey, nodeLabel, normalizeAreaManagerAssignmentDrafts, normalizeAreaManagerOutboundGrants, normalizeRevenueCycle, realmRuleTargetAgentID, revenueCycleLabel, uniqueStrings } from './CustomerManagementHelpers';
+import { DEFAULT_ACCOUNT_PASSWORD, type AreaBatchAssignmentFormState, type AreaManagerAssignmentDraft, type AreaManagerFormState, type AssignmentFormState, type ManagementTabKey, areaAssignmentDraftFromTargetOption, areaAssignmentKey, assignmentFormFromAssignment, assignmentMatchesInbound, billingFormPatch, buildAreaAssignmentTreeData, buildAssignmentTargetOptions, buildClientAssignmentTreeData, buildRealmGrantOptions, clientBilling, clientKey, clientLabel, defaultPublicClientName, defaultPublicNodeName, dedupeAreaManagerAssignmentDrafts, emptyAreaBatchAssignmentForm, emptyAreaManagerForm, emptyAssignmentForm, emptyCustomerForm, findRealmTargetNode, firstRealmAssignmentAgentID, isRealmAssignmentDraft, nodeKey, nodeLabel, normalizeAreaManagerAssignmentDrafts, normalizeAreaManagerOutboundGrants, normalizeRevenueCycle, realmRuleTargetAgentID, revenueCycleLabel, uniqueStrings } from './CustomerManagementHelpers';
+import { AdminCustomerSubscriptionModal } from './AdminCustomerSubscriptionModal'
 import { CustomerManagementModals } from './CustomerManagementModals';
 import { useCustomerBillingReconciliation } from '../hooks/useCustomerBillingReconciliation';
 import { CustomerBillingReconciliationModal } from './CustomerBillingReconciliationModal';
@@ -24,31 +25,20 @@ import { CustomerManagementTabs } from './CustomerManagementTabs';
 
 const { Text, Title } = Typography
 
-export function CustomerManagementModal(props: {
-  open?: boolean
+export function CustomerManagementPage(props: {
   agents: DashboardAgentView[]
-  onClose?: () => void
   onConfigChanged?: (agentID?: string) => void | Promise<void>
   onOpenAssignment?: (assignment: CustomerAssignment) => void
   onOpenSupportCustomer?: (customerID: number) => void
-  initialAssignment?: CustomerAssignmentDraft | null
-  onInitialAssignmentApplied?: () => void
   adminUser?: AdminUser | null
-  embedded?: boolean
 }) {
   const {
-    open = false,
     agents,
-    onClose = () => undefined,
     onConfigChanged,
     onOpenAssignment,
     onOpenSupportCustomer,
-    initialAssignment = null,
-    onInitialAssignmentApplied,
     adminUser = null,
-    embedded = false,
   } = props
-  const active = embedded || open
   const compact = useCompactLayout()
   const canManageAreaManagers = adminUser?.role === 'admin'
   const canViewFinance = canManageAreaManagers
@@ -62,6 +52,7 @@ export function CustomerManagementModal(props: {
   const [savingAreaBatchAssignment, setSavingAreaBatchAssignment] = useState(false)
   const [areaBatchModalOpen, setAreaBatchModalOpen] = useState(false)
   const [areaManagerModalOpen, setAreaManagerModalOpen] = useState(false)
+  const [subscriptionCustomer, setSubscriptionCustomer] = useState<CustomerAdminView | null>(null)
   const [assignmentManagerModalOpen, setAssignmentManagerModalOpen] = useState(false)
   const [assignmentViewModalOpen, setAssignmentViewModalOpen] = useState(false)
   const [editingAreaManagerID, setEditingAreaManagerID] = useState<number | null>(null)
@@ -82,29 +73,21 @@ export function CustomerManagementModal(props: {
     savingCustomer,
     changingCustomerStatusIDs,
     resettingCustomerID,
-    copyingSubscriptionCustomerID,
     customerCreateModalOpen,
     setCustomerCreateModalOpen,
     customerEditModalOpen,
     setCustomerEditModalOpen,
-    customerSubscriptionModalOpen,
-    subscriptionCustomer,
-    selectedSubscriptionAssignmentIDs,
-    setSelectedSubscriptionAssignmentIDs,
     customerForm,
     setCustomerForm,
     customerCreateForm,
     setCustomerCreateForm,
     openCustomerCreateModal,
     openCustomerEditModal,
-    openCustomerSubscriptionModal,
-    closeCustomerSubscriptionModal,
     createCustomer,
     toggleCustomerStatus,
     saveCustomer,
     deleteCustomer,
     resetCustomerPassword,
-    copyCustomerSubscription
   } = useCustomerAccounts({
     canManageAreaManagers, message, selectedCustomerID, setSelectedCustomerID,
     setCustomers, setAreaManagers, loadCustomers, loadAreaManagers,
@@ -128,7 +111,7 @@ export function CustomerManagementModal(props: {
   const assignmentBindingOverviews = useAssignmentBindingOverviews(
     selectedCustomer?.assignments,
     agents,
-    active && (assignmentManagerModalOpen || assignmentViewModalOpen),
+    assignmentManagerModalOpen || assignmentViewModalOpen,
   )
   const inheritedAssignmentBilling = useMemo(() => clientBilling(
     assignmentForm.agent_id,
@@ -198,17 +181,15 @@ export function CustomerManagementModal(props: {
   )), [customers, customerSearch, customerSearchScope, customerStatusFilter])
 
   useEffect(() => {
-    if (active) {
-      void loadCustomers()
-      void loadFrontProxies()
-      if (canManageAreaManagers) {
-        void loadAreaManagers()
-        void loadOperators()
-      } else {
-        void loadCustomerAssignmentSources()
-      }
+    void loadCustomers()
+    void loadFrontProxies()
+    if (canManageAreaManagers) {
+      void loadAreaManagers()
+      void loadOperators()
+    } else {
+      void loadCustomerAssignmentSources()
     }
-  }, [active, canManageAreaManagers])
+  }, [canManageAreaManagers])
 
   useEffect(() => {
     if (!canManageAreaManagers && activeManagementTab !== 'customers') {
@@ -217,20 +198,10 @@ export function CustomerManagementModal(props: {
   }, [activeManagementTab, canManageAreaManagers])
 
   useEffect(() => {
-    if (active && initialAssignment) {
-      setActiveManagementTab('customers')
-      setAssignmentManagerModalOpen(true)
-    }
-  }, [active, initialAssignment])
-
-  useEffect(() => {
     if (!selectedCustomer) {
       setCustomerForm(emptyCustomerForm)
       setEditingAssignmentID(null)
-      if (skipAssignmentResetRef.current) {
-        skipAssignmentResetRef.current = false
-        return
-      }
+      skipAssignmentResetRef.current = false
       return
     }
     setCustomerForm({
@@ -248,24 +219,6 @@ export function CustomerManagementModal(props: {
     setEditingAssignmentID(null)
     setAssignmentForm(emptyAssignmentForm)
   }, [selectedCustomerID])
-
-  useEffect(() => {
-    if (!active || !initialAssignment) {
-      return
-    }
-    const match = findMatchingAssignment(customers, initialAssignment)
-    const nextCustomerID = match?.customer.id || selectedCustomerID || customers[0]?.id || null
-    const nextForm = match?.assignment
-      ? assignmentFormFromAssignment(match.assignment, agents)
-      : assignmentFormFromDraft(initialAssignment, agents)
-    if (nextCustomerID !== selectedCustomerID) {
-      skipAssignmentResetRef.current = true
-      setSelectedCustomerID(nextCustomerID)
-    }
-    setEditingAssignmentID(match?.assignment.id || null)
-    setAssignmentForm(nextForm)
-    onInitialAssignmentApplied?.()
-  }, [active, agents, customers, initialAssignment, onInitialAssignmentApplied, selectedCustomerID])
 
   useEffect(() => {
     if (!assignmentForm.agent_id) {
@@ -339,7 +292,7 @@ export function CustomerManagementModal(props: {
     rebindBillingAssignment,
     resettingCustomerID,
     openAssignmentManagerModal,
-    openCustomerSubscriptionModal,
+    openCustomerSubscriptionModal: setSubscriptionCustomer,
     resetCustomerPassword,
     editAreaManager,
     copyAreaManagerRecommendationURL,
@@ -1054,13 +1007,6 @@ export function CustomerManagementModal(props: {
       savingCustomer={savingCustomer}
       onCreateCustomer={() => void createCustomer()}
       onSaveCustomer={() => void saveCustomer()}
-      customerSubscriptionModalOpen={customerSubscriptionModalOpen}
-      subscriptionCustomer={subscriptionCustomer}
-      selectedSubscriptionAssignmentIDs={selectedSubscriptionAssignmentIDs}
-      setSelectedSubscriptionAssignmentIDs={setSelectedSubscriptionAssignmentIDs}
-      copyingSubscriptionCustomerID={copyingSubscriptionCustomerID}
-      onCloseCustomerSubscriptionModal={closeCustomerSubscriptionModal}
-      onCopyCustomerSubscription={(customerID, assignmentIDs) => void copyCustomerSubscription(customerID, assignmentIDs)}
       assignmentViewModalOpen={assignmentViewModalOpen}
       setAssignmentViewModalOpen={setAssignmentViewModalOpen}
       assignmentManagerModalOpen={assignmentManagerModalOpen}
@@ -1082,39 +1028,29 @@ export function CustomerManagementModal(props: {
     </>
   )
 
-  const content = (
-    <CustomerManagementTabs
-      activeKey={activeManagementTab}
-      onChange={setActiveManagementTab}
-      canManageAreaManagers={canManageAreaManagers}
-      areaManagersPanel={areaManagersPanel}
-      customersPanel={customersPanel}
-      operators={operators}
-      operatorsLoading={operatorsLoading}
-      savingOperator={savingOperator}
-      resettingOperatorID={resettingOperatorID}
-      onReloadOperators={() => void loadOperators()}
-      onSaveOperator={saveOperator}
-      onDeleteOperator={(id) => void deleteOperator(id)}
-      onResetOperatorPassword={(id) => void resetOperatorPassword(id)}
-      loading={loading}
-      areaManagersLoading={areaManagersLoading}
-    />
-  )
-
-  if (embedded) {
-    return (
-      <div id="customer-management-panel" className="customer-admin-page">
-        {content}
-        {accountEditorModals}
-      </div>
-    )
-  }
-
   return (
-    <Modal title="人员管理 / 授权链路" open={open} onCancel={onClose} footer={null} width={1160} destroyOnClose>
-      {content}
+    <div id="customer-management-panel" className="customer-admin-page">
+      <CustomerManagementTabs
+        activeKey={activeManagementTab}
+        onChange={setActiveManagementTab}
+        canManageAreaManagers={canManageAreaManagers}
+        areaManagersPanel={areaManagersPanel}
+        customersPanel={customersPanel}
+        operators={operators}
+        operatorsLoading={operatorsLoading}
+        savingOperator={savingOperator}
+        resettingOperatorID={resettingOperatorID}
+        onReloadOperators={() => void loadOperators()}
+        onSaveOperator={saveOperator}
+        onDeleteOperator={(id) => void deleteOperator(id)}
+        onResetOperatorPassword={(id) => void resetOperatorPassword(id)}
+        loading={loading}
+        areaManagersLoading={areaManagersLoading}
+      />
       {accountEditorModals}
-    </Modal>
+      {subscriptionCustomer && (
+        <AdminCustomerSubscriptionModal key={subscriptionCustomer.id} customer={subscriptionCustomer} onClose={() => setSubscriptionCustomer(null)} />
+      )}
+    </div>
   )
 }

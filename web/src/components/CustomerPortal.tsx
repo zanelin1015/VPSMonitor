@@ -12,6 +12,7 @@ import { CustomerThemeButton } from './CustomerThemeButton'
 import { CustomerAnnouncementBar, CustomerAnnouncementModal } from './CustomerAnnouncements'
 import { CustomerLinkTraffic, CustomerTopologyMap } from './CustomerLinkDetails'
 import { CustomerSubscriptionModal } from './CustomerSubscriptionModal'
+import { customerSubscriptionURL } from '../lib/customerSubscription'
 import { CustomerUsagePanel } from './CustomerUsagePanel'
 import { readNodeImportTarget, saveNodeImportTarget } from '../lib/nodeImport'
 import { NodeImportTargetSelector } from './NodeImportTargetSelector'
@@ -57,7 +58,7 @@ export function CustomerPortal() {
   const [overview, setOverview] = useState<CustomerOverviewResponse | null>(null)
   const [loginForm, setLoginForm] = useState({ username: '', password: '' })
   const [remarkDrafts, setRemarkDrafts] = useState<Record<number, string>>({})
-  const subscriptionURL = overview?.clash_subscription_url || overview?.mihomo_subscription_url || ''
+  const subscriptionURL = customerSubscriptionURL(overview)
   const qrLink = qrTarget?.link
   const qrName = qrTarget?.name ?? (qrLink ? remarkDrafts[qrLink.assignment_id] : undefined)
   const [nodeImportTarget, setNodeImportTarget] = useState(readNodeImportTarget)
@@ -349,24 +350,6 @@ export function CustomerPortal() {
       return
     }
     setSubscriptionModalOpen(true)
-  }
-
-  function closeSubscriptionModal() {
-    setSubscriptionModalOpen(false)
-  }
-
-  async function copyClashSubscriptionURL() {
-    if (!subscriptionURL) {
-      message.warning('当前服务端暂未返回订阅地址，请先发布新版 Server')
-      return
-    }
-    try {
-      await navigator.clipboard.writeText(new URL(subscriptionURL, window.location.origin).toString())
-      message.success('Clash/Mihomo 订阅已复制')
-      closeSubscriptionModal()
-    } catch {
-      message.error('复制失败，请手动复制')
-    }
   }
 
   async function refreshClashSubscriptionURL() {
@@ -719,8 +702,7 @@ export function CustomerPortal() {
         open={subscriptionModalOpen}
         url={subscriptionURL}
         refreshing={subscriptionRefreshing}
-        onClose={closeSubscriptionModal}
-        onCopy={copyClashSubscriptionURL}
+        onClose={() => setSubscriptionModalOpen(false)}
         onRefresh={refreshClashSubscriptionURL}
       />
 

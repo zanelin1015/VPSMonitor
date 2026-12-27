@@ -15,7 +15,7 @@ const deferred = () => {
   return { promise, resolve }
 }
 try {
-  for (const file of ['appBasePath', 'api']) {
+  for (const file of ['appBasePath', 'api', 'customerSubscription']) {
     const source = await readFile(new URL(`../src/lib/${file}.ts`, import.meta.url), 'utf8')
     const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022 } }).outputText.replaceAll("'./appBasePath'", "'./appBasePath.mjs'")
     await writeFile(join(dir, `${file}.mjs`), compiled)
@@ -25,6 +25,12 @@ try {
     dispatchEvent: event => { events.push(event.type); return true },
   }
   const api = await import(`file://${join(dir, 'api.mjs')}`)
+  const { customerSubscriptionURL } = await import(`file://${join(dir, 'customerSubscription.mjs')}`)
+  const clash = '/zanelin/api/v1/customer/subscription/token/clash.yaml'
+  const mihomo = 'https://monitor.example/zanelin/api/v1/customer/subscription/token/mihomo.yaml'
+  assert.equal(customerSubscriptionURL({ clash_subscription_url: clash, mihomo_subscription_url: mihomo }), 'https://monitor.example' + clash)
+  assert.equal(customerSubscriptionURL({ mihomo_subscription_url: mihomo }), mihomo)
+  assert.equal(customerSubscriptionURL(null), '')
 
   // Renewal preserves a mutation's method, body, headers and abort signal.
   let calls = []

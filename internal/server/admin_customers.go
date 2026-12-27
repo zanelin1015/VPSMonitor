@@ -18,15 +18,7 @@ func (a *App) handleAdminCustomers(w http.ResponseWriter, r *http.Request, parts
 	if len(parts) == 0 || parts[0] == "" {
 		switch r.Method {
 		case http.MethodGet:
-			var (
-				customers []model.CustomerAdminView
-				err       error
-			)
-			if isRootAdmin(user) || isOperatorAdmin(user) {
-				customers, err = a.store.ListCustomers()
-			} else {
-				customers, err = a.store.ListCustomersForOwner(model.AdminRoleAreaManager, user.ID)
-			}
+			customers, err := a.customersForAdmin(user)
 			if err != nil {
 				writeError(w, http.StatusInternalServerError, err.Error())
 				return
@@ -58,6 +50,10 @@ func (a *App) handleAdminCustomers(w http.ResponseWriter, r *http.Request, parts
 		default:
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 		}
+		return
+	}
+	if len(parts) == 1 && parts[0] == "batch-authorization" {
+		a.handleCustomerBatchAuthorization(w, r, user)
 		return
 	}
 	if len(parts) == 1 && parts[0] == "assignment-sources" {
@@ -175,32 +171,7 @@ func (a *App) handleAdminCustomers(w http.ResponseWriter, r *http.Request, parts
 			writeError(w, http.StatusMethodNotAllowed, "method not allowed")
 			return
 		}
-		assignmentIDs, selectionProvided, err := parseCustomerSubscriptionAssignmentIDs(r.URL.Query())
-		if err != nil {
-			writeError(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		if selectionProvided && len(assignmentIDs) == 0 {
-			writeError(w, http.StatusBadRequest, "at least one customer subscription assignment is required")
-			return
-		}
-		if selectionProvided {
-			assignments, listErr := a.store.ListCustomerAssignments(customerID)
-			if listErr != nil {
-				writeError(w, http.StatusInternalServerError, listErr.Error())
-				return
-			}
-			allowed := make(map[int64]struct{}, len(assignments))
-			for _, assignment := range assignments {
-				allowed[assignment.ID] = struct{}{}
-			}
-			for _, assignmentID := range assignmentIDs {
-				if _, ok := allowed[assignmentID]; !ok {
-					writeError(w, http.StatusBadRequest, "customer subscription assignment is outside the customer scope")
-					return
-				}
-			}
-		}
+		w.Header().Set("Cache-Control", "no-store")
 		token, err := a.store.EnsureCustomerSubscriptionToken(customerID)
 		if err != nil {
 			status := http.StatusBadRequest
@@ -210,10 +181,7 @@ func (a *App) handleAdminCustomers(w http.ResponseWriter, r *http.Request, parts
 			writeError(w, status, err.Error())
 			return
 		}
-		writeJSON(w, http.StatusOK, model.CustomerSubscriptionURLResponse{
-			ClashSubscriptionURL:  customerSubscriptionURLForAssignments(r, token, "clash.yaml", assignmentIDs),
-			MihomoSubscriptionURL: customerSubscriptionURLForAssignments(r, token, "mihomo.yaml", assignmentIDs),
-		})
+		writeJSON(w, http.StatusOK, customerSubscriptionURLs(r, token))
 		return
 	}
 
@@ -385,6 +353,13 @@ func frontProxyNodeIDs(items []model.FrontProxyNodeView) []int64 {
 		ids = append(ids, item.ID)
 	}
 	return ids
+}
+
+func (a *App) customersForAdmin(user model.AdminUser) ([]model.CustomerAdminView, error) {
+	if isRootAdmin(user) || isOperatorAdmin(user) {
+		return a.store.ListCustomers()
+	}
+	return a.store.ListCustomersForOwner(model.AdminRoleAreaManager, user.ID)
 }
 
 func (a *App) customerAssignmentSourcesForAdmin(user model.AdminUser) ([]model.CustomerAssignmentSourceView, error) {

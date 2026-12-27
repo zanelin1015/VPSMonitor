@@ -30,10 +30,6 @@ export function useAdminNavigationState({ adminUser }: Options) {
 
   const [selectedAgentId, setSelectedAgentId] = useState('')
 
-  const [customerModalOpen, setCustomerModalOpen] = useState(false)
-
-  const [customerAssignmentDraft, setCustomerAssignmentDraft] = useState<CustomerAssignmentDraft | null>(null)
-
   const [customerAuthorizationDraft, setCustomerAuthorizationDraft] = useState<CustomerAssignmentDraft | null>(null)
 
   const [reloadToken, setReloadToken] = useState(0)
@@ -103,10 +99,6 @@ export function useAdminNavigationState({ adminUser }: Options) {
     setAgentViewMode,
     selectedAgentId,
     setSelectedAgentId,
-    customerModalOpen,
-    setCustomerModalOpen,
-    customerAssignmentDraft,
-    setCustomerAssignmentDraft,
     customerAuthorizationDraft,
     setCustomerAuthorizationDraft,
     reloadToken,

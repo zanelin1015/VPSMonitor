@@ -1,5 +1,4 @@
 import type { ConsoleModalsProps } from '../../components/ConsoleModals'
-import type { createAppNavigationHandlers } from '../../lib/appNavigation'
 import type { useAdminSession } from '../useAdminSession'
 import type { useAdminSystemTools } from '../useAdminSystemTools'
 import type { useAdminNavigationState } from './useAdminNavigationState'
@@ -57,14 +56,7 @@ type Options = Pick<
     | 'updateAllClientsOnline'
     | 'updateServerOnline'
   > &
-  Pick<
-    ReturnType<typeof useAdminNavigationState>,
-    | 'customerModalOpen'
-    | 'customerAssignmentDraft'
-    | 'selectedAgentId'
-    | 'setCustomerModalOpen'
-    | 'setCustomerAssignmentDraft'
-  > &
+  Pick<ReturnType<typeof useAdminNavigationState>, 'selectedAgentId'> &
   Pick<
     ReturnType<typeof useXUIActionComposer>,
     | 'importURLClient'
@@ -90,13 +82,9 @@ type Options = Pick<
     | 'setRoutingActionForm'
     | 'setXUIActionKind'
   > &
-  Pick<ReturnType<typeof useAgentDetailData>, 'overview'> &
-  Pick<ReturnType<typeof createAppNavigationHandlers>, 'openCustomerAssignment'> & {
-    refreshAfterExternalConfigChange: (agentID?: string) => Promise<void>
-  }
+  Pick<ReturnType<typeof useAgentDetailData>, 'overview'>
 
 export function buildConsoleModalProps({
-  refreshAfterExternalConfigChange,
   accountForm,
   accountModalOpen,
   accountSaving,
@@ -111,8 +99,6 @@ export function buildConsoleModalProps({
   clientOpenWrtCommand,
   clientWindowsCMDCommand,
   clientWindowsPowerShellCommand,
-  customerModalOpen,
-  customerAssignmentDraft,
   editingTelegramBotId,
   importURLClient,
   nodeImportTarget,
@@ -143,15 +129,12 @@ export function buildConsoleModalProps({
   setClientInstallForm,
   setAccountModalOpen,
   setClientInstallModalOpen,
-  setCustomerModalOpen,
-  setCustomerAssignmentDraft,
   setImportURLClient,
   setTelegramBotModalOpen,
   setUpdateModalOpen,
   setXUIActionModalOpen,
   setXUIActionAgentId,
   setAddClientActionInbounds,
-  openCustomerAssignment,
   copyClientInstallCommand,
   copyImportURL,
   deleteTelegramBot,
@@ -172,57 +155,50 @@ export function buildConsoleModalProps({
   setXUIActionKind,
 }: Options): ConsoleModalsProps {
   return {
-    accountForm: accountForm,
-    accountModalOpen: accountModalOpen,
-    accountSaving: accountSaving,
-    agents: agents,
-    adminUser: adminUser,
-    clientInstallCommandKind: clientInstallCommandKind,
-    clientInstallForm: clientInstallForm,
-    clientInstallLoading: clientInstallLoading,
-    clientInstallModalOpen: clientInstallModalOpen,
-    clientInstallSaving: clientInstallSaving,
+    accountForm,
+    accountModalOpen,
+    accountSaving,
+    agents,
+    adminUser,
+    clientInstallCommandKind,
+    clientInstallForm,
+    clientInstallLoading,
+    clientInstallModalOpen,
+    clientInstallSaving,
     clientInstallLinuxCommand: clientInstallCommand,
     clientInstallOpenWrtCommand: clientOpenWrtCommand,
     clientInstallWindowsCMDCommand: clientWindowsCMDCommand,
     clientInstallWindowsPowerShellCommand: clientWindowsPowerShellCommand,
-    customerModalOpen: customerModalOpen,
-    customerAssignmentDraft: customerAssignmentDraft,
-    editingTelegramBotId: editingTelegramBotId,
-    importURLClient: importURLClient,
-    nodeImportTarget: nodeImportTarget,
+    editingTelegramBotId,
+    importURLClient,
+    nodeImportTarget,
     onNodeImportTargetChange: setNodeImportTarget,
-    outboundActionForm: outboundActionForm,
-    outboundSourceLoading: outboundSourceLoading,
-    outboundSourceOverview: outboundSourceOverview,
-    overview: overview,
-    routingActionForm: routingActionForm,
-    selectedAgentId: selectedAgentId,
-    telegramBotForm: telegramBotForm,
-    telegramBotModalOpen: telegramBotModalOpen,
-    telegramBotSaving: telegramBotSaving,
-    telegramBots: telegramBots,
-    telegramBotsLoading: telegramBotsLoading,
-    updateLatestError: updateLatestError,
-    updateLatestInfo: updateLatestInfo,
-    updateLatestLoading: updateLatestLoading,
-    updateLoading: updateLoading,
-    updateModalOpen: updateModalOpen,
-    xuiActionKind: xuiActionKind,
-    xuiActionModalOpen: xuiActionModalOpen,
-    xuiActionSaving: xuiActionSaving,
-    addClientActionForm: addClientActionForm,
-    addClientActionInbounds: addClientActionInbounds,
+    outboundActionForm,
+    outboundSourceLoading,
+    outboundSourceOverview,
+    overview,
+    routingActionForm,
+    selectedAgentId,
+    telegramBotForm,
+    telegramBotModalOpen,
+    telegramBotSaving,
+    telegramBots,
+    telegramBotsLoading,
+    updateLatestError,
+    updateLatestInfo,
+    updateLatestLoading,
+    updateLoading,
+    updateModalOpen,
+    xuiActionKind,
+    xuiActionModalOpen,
+    xuiActionSaving,
+    addClientActionForm,
+    addClientActionInbounds,
     onAccountFormChange: setAccountForm,
     onClientInstallCommandKindChange: setClientInstallCommandKind,
     onClientInstallFormChange: setClientInstallForm,
     onCloseAccount: () => setAccountModalOpen(false),
     onCloseClientInstall: () => setClientInstallModalOpen(false),
-    onCloseCustomerModal: () => {
-      setCustomerModalOpen(false)
-      setCustomerAssignmentDraft(null)
-    },
-    onCustomerAssignmentDraftApplied: () => setCustomerAssignmentDraft(null),
     onCloseImportURL: () => setImportURLClient(null),
     onCloseTelegramBot: () => setTelegramBotModalOpen(false),
     onCloseUpdateModal: () => setUpdateModalOpen(false),
@@ -231,8 +207,6 @@ export function buildConsoleModalProps({
       setXUIActionAgentId('')
       setAddClientActionInbounds([])
     },
-    onConfigChanged: refreshAfterExternalConfigChange,
-    onOpenCustomerAssignment: openCustomerAssignment,
     onCopyClientInstallCommand: (command) => void copyClientInstallCommand(command),
     onCopyImportURL: (client) => void copyImportURL(client),
     onDeleteTelegramBot: (id) => void deleteTelegramBot(id),

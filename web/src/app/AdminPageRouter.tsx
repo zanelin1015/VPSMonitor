@@ -8,7 +8,7 @@ const AdminWorkbenchDashboard = lazy(() =>
 )
 import type { AdminPageKey } from '../lib/adminRoute'
 const Customers = lazy(() =>
-  import('../components/CustomerManagementModal').then((module) => ({ default: module.CustomerManagementModal })),
+  import('../components/CustomerManagementPage').then((module) => ({ default: module.CustomerManagementPage })),
 )
 const FrontProxies = lazy(() =>
   import('../components/FrontProxyManagementPage').then((module) => ({ default: module.FrontProxyManagementPage })),

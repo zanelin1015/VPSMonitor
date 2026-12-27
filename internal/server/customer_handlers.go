@@ -115,13 +115,11 @@ func (a *App) handleCustomerSubscriptionRefresh(w http.ResponseWriter, r *http.R
 		writeError(w, status, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, model.CustomerSubscriptionURLResponse{
-		ClashSubscriptionURL:  customerSubscriptionURL(r, token, "clash.yaml"),
-		MihomoSubscriptionURL: customerSubscriptionURL(r, token, "mihomo.yaml"),
-	})
+	writeJSON(w, http.StatusOK, customerSubscriptionURLs(r, token))
 }
 
 func (a *App) handleCustomerOverview(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
 	user, _, ok := a.requireCustomer(w, r)
 	if !ok {
 		return
@@ -136,8 +134,9 @@ func (a *App) handleCustomerOverview(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	response.ClashSubscriptionURL = customerSubscriptionURL(r, token, "clash.yaml")
-	response.MihomoSubscriptionURL = customerSubscriptionURL(r, token, "mihomo.yaml")
+	urls := customerSubscriptionURLs(r, token)
+	response.ClashSubscriptionURL = urls.ClashSubscriptionURL
+	response.MihomoSubscriptionURL = urls.MihomoSubscriptionURL
 	redactCustomerOverviewFrontProxyShareURLs(&response)
 	writeJSON(w, http.StatusOK, response)
 }
@@ -165,18 +164,11 @@ func customerSubscriptionURL(r *http.Request, token string, filename string) str
 	return requestPublicBaseURL(r) + "/api/v1/customer/subscription/" + url.PathEscape(token) + "/" + filename
 }
 
-func customerSubscriptionURLForAssignments(r *http.Request, token string, filename string, assignmentIDs []int64) string {
-	base := customerSubscriptionURL(r, token, filename)
-	if len(assignmentIDs) == 0 {
-		return base
+func customerSubscriptionURLs(r *http.Request, token string) model.CustomerSubscriptionURLResponse {
+	return model.CustomerSubscriptionURLResponse{
+		ClashSubscriptionURL:  customerSubscriptionURL(r, token, "clash.yaml"),
+		MihomoSubscriptionURL: customerSubscriptionURL(r, token, "mihomo.yaml"),
 	}
-	values := make([]string, 0, len(assignmentIDs))
-	for _, assignmentID := range assignmentIDs {
-		values = append(values, strconv.FormatInt(assignmentID, 10))
-	}
-	query := url.Values{}
-	query.Set("assignments", strings.Join(values, ","))
-	return base + "?" + query.Encode()
 }
 
 func (a *App) handleCustomerAccountUpdate(w http.ResponseWriter, r *http.Request) {

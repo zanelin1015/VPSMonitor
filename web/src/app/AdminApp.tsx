@@ -40,14 +40,6 @@ import { renderCNFlowPanel } from '../components/CNFlowPanel'
 import { LoginScreen } from '../components/LoginScreen'
 
 const AssetsPage = lazy(() => import('../pages/admin/AssetsPage').then((module) => ({ default: module.AssetsPage })))
-const CustomerManagementModal = lazy(() =>
-  import('../components/CustomerManagementModal').then((module) => ({ default: module.CustomerManagementModal })),
-)
-const CustomerBatchAuthorizationModal = lazy(() =>
-  import('../components/CustomerBatchAuthorizationModal').then((module) => ({
-    default: module.CustomerBatchAuthorizationModal,
-  })),
-)
 
 export function AdminApp() {
   const { message } = AntdApp.useApp()
@@ -88,9 +80,6 @@ export function AdminApp() {
     agentViewMode,
     selectedAgentId,
     setSelectedAgentId,
-    customerModalOpen,
-    customerAssignmentDraft,
-    setCustomerAssignmentDraft,
     customerAuthorizationDraft,
     setCustomerAuthorizationDraft,
     setReloadToken,
@@ -286,7 +275,6 @@ export function AdminApp() {
   const consoleModalOpen =
     accountModalOpen ||
     clientInstallModalOpen ||
-    customerModalOpen ||
     Boolean(importURLClient) ||
     telegramBotModalOpen ||
     updateModalOpen ||
@@ -362,16 +350,14 @@ export function AdminApp() {
     onRefreshAgents: () => void loadAgents(),
   }
 
-  const consoleModalProps = buildConsoleModalProps({
+  const consoleModalProps = consoleModalOpen ? buildConsoleModalProps({
     ...session,
     ...dashboard,
     ...systemTools,
     ...navigationState,
     ...composer,
     ...details,
-    ...navigation,
-    refreshAfterExternalConfigChange,
-  })
+  }) : null
 
   const agentDetailProps = selectedAgent
     ? buildAgentDetailProps({
@@ -392,12 +378,6 @@ export function AdminApp() {
         openAssetsPage,
       })
     : null
-
-  const authorizationProps: ComponentProps<typeof CustomerBatchAuthorizationModal> = {
-    draft: customerAuthorizationDraft!,
-    onClose: () => setCustomerAuthorizationDraft(null),
-    onConfigChanged: refreshAfterExternalConfigChange,
-  }
 
   const agentRailProps: ComponentProps<typeof AgentRail> = {
     agents: agentListAgents,
@@ -502,12 +482,9 @@ export function AdminApp() {
     onOpenTopology: openTopologyPanel,
   }
 
-  const customerPageProps: ComponentProps<typeof CustomerManagementModal> = {
-    embedded: true,
+  const customerPageProps: ComponentProps<typeof AdminPageRouter>['customers'] = {
     agents: agents,
     adminUser: adminUser,
-    initialAssignment: customerAssignmentDraft,
-    onInitialAssignmentApplied: () => setCustomerAssignmentDraft(null),
     onConfigChanged: refreshAfterExternalConfigChange,
     onOpenAssignment: openCustomerAssignment,
     onOpenSupportCustomer: (customerID) => {
@@ -590,8 +567,12 @@ export function AdminApp() {
       overlays={
         <>
           <AdminModalHost
-            consoleProps={consoleModalOpen ? consoleModalProps : null}
-            authorization={customerAuthorizationDraft ? authorizationProps : null}
+            consoleProps={consoleModalProps}
+            authorization={customerAuthorizationDraft ? {
+              draft: customerAuthorizationDraft,
+              onClose: () => setCustomerAuthorizationDraft(null),
+              onConfigChanged: refreshAfterExternalConfigChange,
+            } : null}
           />
           <AgentDetailDrawer
             detail={selectedAgent && !topologyVisible && activeAdminPage === 'assets' ? agentDetailProps : null}

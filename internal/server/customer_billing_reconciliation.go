@@ -11,15 +11,7 @@ import (
 // with the latest x-ui snapshot. It deliberately keeps legacy email matching
 // as a diagnostic state so existing installations can be repaired gradually.
 func (a *App) customerBillingReconciliationForAdmin(user model.AdminUser) (model.CustomerBillingReconciliationResponse, error) {
-	var (
-		customers []model.CustomerAdminView
-		err       error
-	)
-	if isRootAdmin(user) || isOperatorAdmin(user) {
-		customers, err = a.store.ListCustomers()
-	} else {
-		customers, err = a.store.ListCustomersForOwner(model.AdminRoleAreaManager, user.ID)
-	}
+	customers, err := a.customersForAdmin(user)
 	if err != nil {
 		return model.CustomerBillingReconciliationResponse{}, err
 	}

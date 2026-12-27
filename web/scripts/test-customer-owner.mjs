@@ -83,7 +83,7 @@ try {
 
   const props = {
     agents: [], areaManagerForm: emptyAreaManagerForm, customerForm: emptyCustomerForm, customerCreateForm: emptyCustomerForm,
-    areaManagerRealmGrantOptions: [], selectedSubscriptionAssignmentIDs: [], customerOwnerOptions: [{ value: 0, label: '总管理员' }, { value: 4, label: '区域 B' }],
+    areaManagerRealmGrantOptions: [], customerOwnerOptions: [{ value: 0, label: '总管理员' }, { value: 4, label: '区域 B' }],
     selectedCustomerAssignments: [], readOnlyAssignmentColumns: [],
     setCustomerForm: update => accounts.setCustomerForm(update), setCustomerCreateForm: update => accounts.setCustomerCreateForm(update),
   }

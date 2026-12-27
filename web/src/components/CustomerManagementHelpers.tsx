@@ -1,6 +1,6 @@
 import { Space, Tag, Typography } from 'antd'
 
-import type { AreaManagerAssignment, AreaManagerOutboundGrant, CustomerAdminView, CustomerAssignment, CustomerAssignmentDraft, DashboardAgentView, RealmForwardRule, XUIClientBillingConfig, XUIClientView, XUINodeView, XUIOverview } from '../types'
+import type { AreaManagerAssignment, AreaManagerOutboundGrant, CustomerAssignment, DashboardAgentView, RealmForwardRule, XUIClientBillingConfig, XUIClientView, XUINodeView, XUIOverview } from '../types'
 export { assignmentBindingDiagnostic } from '../lib/customerAssignmentBinding'
 
 const { Text } = Typography
@@ -759,57 +759,6 @@ export function assignmentFormFromAssignment(record: CustomerAssignment, agents:
     enabled: record.enabled,
     front_proxy_node_ids: (record.front_proxies || []).map((item) => item.id),
   }
-}
-
-export function assignmentFormFromDraft(draft: CustomerAssignmentDraft, agents: DashboardAgentView[]): AssignmentFormState {
-  const inboundTag = draft.inbound_tag || ''
-  const clientEmail = draft.client_email || ''
-  const clientID = draft.client_id || ''
-  const billing = clientBilling(draft.agent_id, draft.inbound_id, inboundTag, clientEmail, agents, clientID)
-  const publicClientName = draft.public_client_name || defaultPublicNameFromDraft(draft, agents)
-  return {
-    agent_id: draft.agent_id,
-    client_key: clientEmail ? `client:${draft.inbound_id}::${clientID || clientEmail}` : `node:${draft.inbound_id}::`,
-    inbound_id: draft.inbound_id,
-    inbound_tag: inboundTag,
-    client_id: clientID,
-    client_email: clientEmail,
-    public_client_name: publicClientName,
-    price_mode: draft.price_mode === 'override' ? 'override' : 'inherit',
-    revenue_amount: Number(draft.revenue_amount ?? billing?.revenue_amount ?? 0),
-    revenue_currency: draft.revenue_currency === 'USDT' ? 'USDT' : billing?.revenue_currency === 'USDT' ? 'USDT' : 'CNY',
-    revenue_cycle: normalizeRevenueCycle(draft.revenue_cycle || billing?.revenue_cycle),
-    enabled: true,
-    front_proxy_node_ids: draft.front_proxy_node_ids || [],
-  }
-}
-
-export function defaultPublicNameFromDraft(draft: CustomerAssignmentDraft, agents: DashboardAgentView[]): string {
-  const agent = customerAgentName(draft.agent_id, agents)
-  const tail = draft.client_email || draft.inbound_tag || `Inbound #${draft.inbound_id}`
-  return [agent, tail].filter(Boolean).join(' - ')
-}
-
-export function findMatchingAssignment(customers: CustomerAdminView[], draft: CustomerAssignmentDraft): { customer: CustomerAdminView, assignment: CustomerAssignment } | null {
-  const exactKey = billingKey(draft.inbound_id, draft.inbound_tag || '', draft.client_email || '')
-  const emailKey = draft.client_email ? billingEmailKey(draft.inbound_id, draft.client_email) : ''
-  for (const customer of customers) {
-    for (const assignment of customer.assignments || []) {
-      if (assignment.agent_id !== draft.agent_id) {
-        continue
-      }
-      if (draft.client_id && assignment.client_id === draft.client_id) {
-        return { customer, assignment }
-      }
-      if (billingKey(assignment.inbound_id, assignment.inbound_tag || '', assignment.client_email || '') === exactKey) {
-        return { customer, assignment }
-      }
-      if (emailKey && billingEmailKey(assignment.inbound_id, assignment.client_email || '') === emailKey) {
-        return { customer, assignment }
-      }
-    }
-  }
-  return null
 }
 
 export function clientBilling(agentID: string, inboundID: number, inboundTag: string, email: string, agents: DashboardAgentView[], clientID = ''): XUIClientBillingConfig | undefined {

@@ -88,70 +88,54 @@ func TestCustomerAssignmentPricingDoesNotMutateSharedClientBilling(t *testing.T)
 }
 
 func TestAdminCustomerSubscriptionURLIsScopedToVisibleCustomers(t *testing.T) {
-	sqliteStore, err := store.NewSQLiteStore(filepath.Join(t.TempDir(), "bridge.db"))
-	if err != nil {
-		t.Fatalf("NewSQLiteStore: %v", err)
-	}
-	defer sqliteStore.Close()
-	if err := sqliteStore.EnsureAdminAccount("admin", "password123"); err != nil {
-		t.Fatalf("EnsureAdminAccount: %v", err)
-	}
-	enabled := true
-	manager, err := sqliteStore.CreateAreaManager(model.AreaManagerAccountRequest{
-		Username: "area-subscription",
-		Password: "password123",
-		Enabled:  &enabled,
-	})
-	if err != nil {
-		t.Fatalf("CreateAreaManager: %v", err)
-	}
-	rootCustomer, err := testCreateCustomer(sqliteStore, model.CustomerAccountRequest{Username: "root-subscription", Password: "password123"})
-	if err != nil {
-		t.Fatalf("CreateCustomer: %v", err)
-	}
-	areaCustomer, err := sqliteStore.CreateCustomerForOwner(model.CustomerAccountRequest{Username: "area-subscription-customer", Password: "password123"}, model.AdminRoleAreaManager, manager.ID)
-	if err != nil {
-		t.Fatalf("CreateCustomerForOwner: %v", err)
-	}
-	rootUser, ok, err := sqliteStore.AuthenticateAdmin("admin", "password123")
-	if err != nil || !ok {
-		t.Fatalf("AuthenticateAdmin root: ok=%v err=%v", ok, err)
-	}
-	rootToken, _, err := sqliteStore.CreateAdminSession(rootUser, time.Hour)
-	if err != nil {
-		t.Fatalf("CreateAdminSession root: %v", err)
-	}
-	areaUser, ok, err := sqliteStore.AuthenticateAdmin("area-subscription", "password123")
-	if err != nil || !ok {
-		t.Fatalf("AuthenticateAdmin area: ok=%v err=%v", ok, err)
-	}
-	areaToken, _, err := sqliteStore.CreateAdminSession(areaUser, time.Hour)
-	if err != nil {
-		t.Fatalf("CreateAdminSession area: %v", err)
-	}
-	app := &App{store: sqliteStore}
-	request := func(customerID int64, sessionToken string) (int, model.CustomerSubscriptionURLResponse) {
-		req := httptest.NewRequest(http.MethodGet, "https://monitor.example/api/v1/admin/customers/"+strconv.FormatInt(customerID, 10)+"/subscription", nil)
-		req.AddCookie(&http.Cookie{Name: adminSessionCookieName, Value: sessionToken})
-		recorder := httptest.NewRecorder()
-		app.Handler().ServeHTTP(recorder, req)
-		var response model.CustomerSubscriptionURLResponse
-		_ = json.NewDecoder(recorder.Body).Decode(&response)
-		return recorder.Code, response
-	}
+	f := newCustomerOwnerFixture(t)
+	f.app.realtime = newRealtimeHub()
+	customer := f.customer(f.area, "area-subscription", nil)
+	rootCustomer := f.customer(f.root, "root-subscription", nil)
+	path := func(id int64) string { return "/" + strconv.FormatInt(id, 10) + "/subscription" }
+	f.request(f.area, http.MethodGet, path(rootCustomer.ID), nil, http.StatusNotFound)
+	f.request(f.other, http.MethodGet, path(customer.ID), nil, http.StatusNotFound)
+	f.request(f.root, http.MethodGet, path(rootCustomer.ID), nil, http.StatusOK)
 
-	status, rootURLs := request(rootCustomer.ID, rootToken)
-	if status != http.StatusOK || !strings.HasPrefix(rootURLs.ClashSubscriptionURL, "https://monitor.example/api/v1/customer/subscription/") {
-		t.Fatalf("root subscription URL response: status=%d body=%#v", status, rootURLs)
+	session, _, err := f.s.CreateCustomerSession(customer.ID, time.Hour)
+	if err != nil {
+		t.Fatal(err)
 	}
-	status, areaURLs := request(areaCustomer.ID, areaToken)
-	if status != http.StatusOK || !strings.HasPrefix(areaURLs.ClashSubscriptionURL, "https://monitor.example/api/v1/customer/subscription/") {
-		t.Fatalf("area subscription URL response: status=%d body=%#v", status, areaURLs)
+	access := &http.Cookie{Name: customerSessionCookieName, Value: session}
+	urls := func(w *httptest.ResponseRecorder) model.CustomerSubscriptionURLResponse {
+		t.Helper()
+		var response model.CustomerSubscriptionURLResponse
+		if w.Code != http.StatusOK {
+			t.Fatalf("subscription response status %d", w.Code)
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+			t.Fatal(err)
+		}
+		for _, address := range []string{response.ClashSubscriptionURL, response.MihomoSubscriptionURL} {
+			if !strings.HasPrefix(address, "https://monitor.example/api/v1/customer/subscription/") || strings.Contains(address, "?") {
+				t.Fatal("expected a fixed subscription URL without query parameters")
+			}
+		}
+		return response
 	}
-	status, _ = request(rootCustomer.ID, areaToken)
-	if status != http.StatusNotFound {
-		t.Fatalf("expected area manager to be denied access to root customer, got status=%d", status)
+	checkExports := func(want model.CustomerSubscriptionURLResponse) {
+		t.Helper()
+		for _, admin := range []string{f.root, f.area} {
+			for _, query := range []string{"", "?assignments=1,2"} {
+				got := urls(f.request(admin, http.MethodGet, path(customer.ID)+query, nil, http.StatusOK))
+				if got != want {
+					t.Fatal("admin export must match the current customer subscription")
+				}
+			}
+		}
 	}
+	original := urls(customerAuthRequest(f.app, http.MethodGet, "/api/v1/customer/overview", "", access))
+	checkExports(original)
+	refreshed := urls(customerAuthRequest(f.app, http.MethodPost, "/api/v1/customer/subscription/refresh", "", access))
+	if refreshed == original {
+		t.Fatal("refresh must rotate the subscription token")
+	}
+	checkExports(refreshed)
 }
 
 func TestReconcileCustomerAssignmentUsesStableClientIDBeforeLegacyEmail(t *testing.T) {

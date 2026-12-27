@@ -12,6 +12,15 @@ import (
 	"bridge-core/internal/model"
 )
 
+const selectCustomerUsers = `
+		SELECT id, username, display_name, owner_type, owner_id, enabled, created_at, updated_at
+		FROM customer_accounts`
+
+const selectCustomerAssignments = `
+		SELECT id, customer_id, agent_id, inbound_id, inbound_tag, client_id, client_email, public_client_name,
+		       customer_remark, price_mode, revenue_amount, revenue_currency, revenue_cycle, enabled, created_at, updated_at
+		FROM customer_assignments`
+
 func (s *SQLiteStore) ListCustomers() ([]model.CustomerAdminView, error) {
 	return s.listCustomers("", 0)
 }
@@ -25,11 +34,7 @@ func (s *SQLiteStore) ListCustomersForOwner(ownerType string, ownerID int64) ([]
 }
 
 func (s *SQLiteStore) listCustomers(ownerType string, ownerID int64) ([]model.CustomerAdminView, error) {
-	query := `
-		SELECT id, username, display_name, owner_type, owner_id, enabled, created_at, updated_at
-		FROM customer_accounts
-		WHERE guest_ip = ''
-	`
+	query := selectCustomerUsers + ` WHERE guest_ip = ''`
 	args := make([]any, 0, 2)
 	if ownerType != "" && ownerID > 0 {
 		query += ` AND owner_type = ? AND owner_id = ?`
@@ -43,19 +48,17 @@ func (s *SQLiteStore) listCustomers(ownerType string, ownerID int64) ([]model.Cu
 	defer rows.Close()
 
 	customers := make([]model.CustomerAdminView, 0)
+	var customerIDs []int64
 	for rows.Next() {
 		user, err := scanCustomerUser(rows)
 		if err != nil {
 			return nil, fmt.Errorf("scan customer: %w", err)
 		}
 		customers = append(customers, model.CustomerAdminView{CustomerUser: user})
+		customerIDs = append(customerIDs, user.ID)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate customers: %w", err)
-	}
-	customerIDs := make([]int64, 0, len(customers))
-	for _, customer := range customers {
-		customerIDs = append(customerIDs, customer.ID)
 	}
 	assignmentsByCustomer, err := s.listCustomerAssignmentsForCustomers(customerIDs)
 	if err != nil {
@@ -163,42 +166,13 @@ func (s *SQLiteStore) listCustomerAssignmentsForCustomers(customerIDs []int64) (
 	for _, id := range ids {
 		args = append(args, id)
 	}
-	rows, err := s.db.Query(fmt.Sprintf(`
-		SELECT id, customer_id, agent_id, inbound_id, inbound_tag, client_id, client_email, public_client_name,
-		       customer_remark, price_mode, revenue_amount, revenue_currency, revenue_cycle, enabled, created_at, updated_at
-		FROM customer_assignments
-		WHERE customer_id IN (%s)
-		ORDER BY customer_id ASC, created_at DESC, id DESC
-	`, placeholders), args...)
-	if err != nil {
-		return nil, fmt.Errorf("list customer assignments: %w", err)
-	}
-	defer rows.Close()
-	var all []model.CustomerAssignment
-	for rows.Next() {
-		item, scanErr := scanCustomerAssignment(rows)
-		if scanErr != nil {
-			return nil, fmt.Errorf("scan customer assignment: %w", scanErr)
-		}
-		result[item.CustomerID] = append(result[item.CustomerID], item)
-		all = append(all, item)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate customer assignments: %w", err)
-	}
-	assignmentIDs := make([]int64, 0, len(all))
-	for _, item := range all {
-		assignmentIDs = append(assignmentIDs, item.ID)
-	}
-	frontProxies, err := s.ListFrontProxyNodesForAssignments(assignmentIDs)
+	items, err := s.customerAssignmentsWithProxies(
+		fmt.Sprintf("WHERE customer_id IN (%s) ORDER BY customer_id, created_at DESC, id DESC", placeholders), args...)
 	if err != nil {
 		return nil, err
 	}
-	for customerID, assignments := range result {
-		for index := range assignments {
-			assignments[index].FrontProxies = frontProxyNodeViews(frontProxies[assignments[index].ID])
-		}
-		result[customerID] = assignments
+	for _, item := range items {
+		result[item.CustomerID] = append(result[item.CustomerID], item)
 	}
 	return result, nil
 }
@@ -207,11 +181,7 @@ func (s *SQLiteStore) GetCustomer(id int64) (model.CustomerAdminView, bool, erro
 	if id <= 0 {
 		return model.CustomerAdminView{}, false, nil
 	}
-	row := s.db.QueryRow(`
-		SELECT id, username, display_name, owner_type, owner_id, enabled, created_at, updated_at
-		FROM customer_accounts
-		WHERE id = ?
-	`, id)
+	row := s.db.QueryRow(selectCustomerUsers+" WHERE id = ?", id)
 	user, err := scanCustomerUser(row)
 	if err == sql.ErrNoRows {
 		return model.CustomerAdminView{}, false, nil
@@ -382,9 +352,7 @@ func (s *SQLiteStore) GetCustomerBySubscriptionToken(token string) (model.Custom
 	if token == "" {
 		return model.CustomerUser{}, false, nil
 	}
-	row := s.db.QueryRow(`
-		SELECT id, username, display_name, owner_type, owner_id, enabled, created_at, updated_at
-		FROM customer_accounts
+	row := s.db.QueryRow(selectCustomerUsers+`
 		WHERE subscription_token = ? AND enabled = 1
 	`, token)
 	user, err := scanCustomerUser(row)
@@ -728,17 +696,26 @@ func (s *SQLiteStore) listCustomerAssignments(customerID int64, enabledOnly bool
 	if customerID <= 0 {
 		return nil, nil
 	}
-	query := `
-		SELECT id, customer_id, agent_id, inbound_id, inbound_tag, client_id, client_email, public_client_name,
-		       customer_remark, price_mode, revenue_amount, revenue_currency, revenue_cycle, enabled, created_at, updated_at
-		FROM customer_assignments
-		WHERE customer_id = ?`
-	args := []any{customerID}
+	filter := "WHERE customer_id = ?"
 	if enabledOnly {
-		query += ` AND enabled = 1`
+		filter += " AND enabled = 1"
 	}
-	query += ` ORDER BY created_at DESC, id DESC`
-	rows, err := s.db.Query(query, args...)
+	return s.customerAssignmentsWithProxies(filter+" ORDER BY created_at DESC, id DESC", customerID)
+}
+
+func (s *SQLiteStore) customerAssignmentsWithProxies(filter string, args ...any) ([]model.CustomerAssignment, error) {
+	items, err := readCustomerAssignments(s.db.Query(selectCustomerAssignments+" "+filter, args...))
+	if err != nil {
+		return nil, err
+	}
+	if err := s.attachFrontProxyViewsToCustomerAssignments(items); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+// Close the result set before any follow-up queries on the same connection.
+func readCustomerAssignments(rows *sql.Rows, err error) ([]model.CustomerAssignment, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list customer assignments: %w", err)
 	}
@@ -753,9 +730,6 @@ func (s *SQLiteStore) listCustomerAssignments(customerID int64, enabledOnly bool
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate customer assignments: %w", err)
-	}
-	if err := s.attachFrontProxyViewsToCustomerAssignments(items); err != nil {
-		return nil, err
 	}
 	return items, nil
 }
@@ -782,24 +756,17 @@ func (s *SQLiteStore) CreateCustomerAssignment(customerID int64, req model.Custo
 	if err != nil {
 		return model.CustomerAssignment{}, fmt.Errorf("read customer assignment id: %w", err)
 	}
+	if len(normalized.FrontProxyNodeIDs) > 0 {
+		if err := s.ReplaceCustomerAssignmentFrontProxyNodes(id, normalized.FrontProxyNodeIDs, model.AdminRoleRoot, adminAccountID); err != nil {
+			return model.CustomerAssignment{}, err
+		}
+	}
 	assignment, found, err := s.GetCustomerAssignment(customerID, id)
 	if err != nil {
 		return model.CustomerAssignment{}, err
 	}
 	if !found {
 		return model.CustomerAssignment{}, fmt.Errorf("created customer assignment not found")
-	}
-	if len(normalized.FrontProxyNodeIDs) > 0 {
-		if err := s.ReplaceCustomerAssignmentFrontProxyNodes(assignment.ID, normalized.FrontProxyNodeIDs, model.AdminRoleRoot, adminAccountID); err != nil {
-			return model.CustomerAssignment{}, err
-		}
-		assignment, found, err = s.GetCustomerAssignment(customerID, id)
-		if err != nil {
-			return model.CustomerAssignment{}, err
-		}
-		if !found {
-			return model.CustomerAssignment{}, fmt.Errorf("created customer assignment not found")
-		}
 	}
 	return assignment, nil
 }
@@ -860,12 +827,7 @@ func (s *SQLiteStore) DeleteCustomerAssignment(customerID, assignmentID int64) e
 }
 
 func (s *SQLiteStore) GetCustomerAssignment(customerID, assignmentID int64) (model.CustomerAssignment, bool, error) {
-	row := s.db.QueryRow(`
-		SELECT id, customer_id, agent_id, inbound_id, inbound_tag, client_id, client_email, public_client_name,
-		       customer_remark, price_mode, revenue_amount, revenue_currency, revenue_cycle, enabled, created_at, updated_at
-		FROM customer_assignments
-		WHERE id = ? AND customer_id = ?
-	`, assignmentID, customerID)
+	row := s.db.QueryRow(selectCustomerAssignments+" WHERE id = ? AND customer_id = ?", assignmentID, customerID)
 	item, err := scanCustomerAssignment(row)
 	if err == sql.ErrNoRows {
 		return model.CustomerAssignment{}, false, nil

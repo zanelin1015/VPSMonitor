@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import type { MessageInstance } from 'antd/es/message/interface'
-import type { CustomerAdminView, CustomerSubscriptionURLResponse } from '../types'
+import type { CustomerAdminView } from '../types'
 import { fetchJSON } from '../lib/appHelpers'
 import { DEFAULT_ACCOUNT_PASSWORD, emptyCustomerForm, type CustomerFormState } from '../components/CustomerManagementHelpers'
 import type { useAccountDirectory } from './useAccountDirectory'
@@ -16,12 +16,8 @@ export function useCustomerAccounts({ canManageAreaManagers, message, selectedCu
   const [changingCustomerStatusIDs, setChangingCustomerStatusIDs] = useState<number[]>([])
   const customerStatusPendingRef = useRef(new Set<number>())
   const [resettingCustomerID, setResettingCustomerID] = useState<number | null>(null)
-  const [copyingSubscriptionCustomerID, setCopyingSubscriptionCustomerID] = useState<number | null>(null)
   const [customerCreateModalOpen, setCustomerCreateModalOpen] = useState(false)
   const [customerEditModalOpen, setCustomerEditModalOpen] = useState(false)
-  const [customerSubscriptionModalOpen, setCustomerSubscriptionModalOpen] = useState(false)
-  const [subscriptionCustomer, setSubscriptionCustomer] = useState<CustomerAdminView | null>(null)
-  const [selectedSubscriptionAssignmentIDs, setSelectedSubscriptionAssignmentIDs] = useState<number[]>([])
   const [customerForm, setCustomerForm] = useState<CustomerFormState>(emptyCustomerForm)
   const [customerCreateForm, setCustomerCreateForm] = useState<CustomerFormState>(emptyCustomerForm)
 
@@ -44,18 +40,6 @@ export function useCustomerAccounts({ canManageAreaManagers, message, selectedCu
       owner_area_manager_id: record.owner_type === 'area_manager' ? record.owner_id || 0 : 0,
     })
     setCustomerEditModalOpen(true)
-  }
-
-  function openCustomerSubscriptionModal(record: CustomerAdminView) {
-    setSubscriptionCustomer(record)
-    setSelectedSubscriptionAssignmentIDs([])
-    setCustomerSubscriptionModalOpen(true)
-  }
-
-  function closeCustomerSubscriptionModal() {
-    setCustomerSubscriptionModalOpen(false)
-    setSubscriptionCustomer(null)
-    setSelectedSubscriptionAssignmentIDs([])
   }
 
   async function createCustomer() {
@@ -212,56 +196,24 @@ export function useCustomerAccounts({ canManageAreaManagers, message, selectedCu
     }
   }
 
-  async function copyCustomerSubscription(customerID: number, assignmentIDs: number[]) {
-    if (assignmentIDs.length === 0) {
-      message.warning('请至少选择一个导出节点')
-      return
-    }
-    setCopyingSubscriptionCustomerID(customerID)
-    try {
-      const query = new URLSearchParams({ assignments: assignmentIDs.join(',') })
-      const data = await fetchJSON<CustomerSubscriptionURLResponse>(`/api/v1/admin/customers/${customerID}/subscription?${query.toString()}`)
-      const subscriptionURL = data.clash_subscription_url || data.mihomo_subscription_url || ''
-      if (!subscriptionURL) {
-        message.warning('当前用户没有可用的 Clash 订阅地址')
-        return
-      }
-      await navigator.clipboard.writeText(subscriptionURL)
-      message.success('Clash 订阅地址已复制')
-      closeCustomerSubscriptionModal()
-    } catch (error) {
-      message.error(error instanceof Error ? error.message : '复制 Clash 订阅地址失败')
-    } finally {
-      setCopyingSubscriptionCustomerID(null)
-    }
-  }
-
   return {
     savingCustomer,
     changingCustomerStatusIDs,
     resettingCustomerID,
-    copyingSubscriptionCustomerID,
     customerCreateModalOpen,
     setCustomerCreateModalOpen,
     customerEditModalOpen,
     setCustomerEditModalOpen,
-    customerSubscriptionModalOpen,
-    subscriptionCustomer,
-    selectedSubscriptionAssignmentIDs,
-    setSelectedSubscriptionAssignmentIDs,
     customerForm,
     setCustomerForm,
     customerCreateForm,
     setCustomerCreateForm,
     openCustomerCreateModal,
     openCustomerEditModal,
-    openCustomerSubscriptionModal,
-    closeCustomerSubscriptionModal,
     createCustomer,
     toggleCustomerStatus,
     saveCustomer,
     deleteCustomer,
     resetCustomerPassword,
-    copyCustomerSubscription
   }
 }

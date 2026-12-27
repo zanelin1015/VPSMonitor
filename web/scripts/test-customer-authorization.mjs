@@ -8,7 +8,7 @@ async function load(file, replace = value => value) {
   return import(`data:text/javascript;base64,${Buffer.from(compiled).toString('base64')}`)
 }
 const { customerMatchesSearch } = await load('customerSearch')
-const { existingCustomerAuthorization, customerAuthorizationPayload, authorizeCustomersBatch } = await load('customerBatchAuthorization')
+const { authorizationLabel, selectableCustomerIDs, customerAuthorizationPayload, authorizeCustomersBatch } = await load('customerBatchAuthorization')
 const draft = { agent_id: 'agent-a', inbound_id: 1, client_id: 'client-a', client_email: 'email-a', public_client_name: 'A - email-a' }
 const assignment = { ...draft, id: 9, customer_id: 1, enabled: false }
 const user = (id, assignments = []) => ({ id, username: `user-${id}`, display_name: `显示名称 ${id}`, enabled: true, assignments })
@@ -21,40 +21,54 @@ const searchAccounts = [ttAccount, attRouteAccount]
 assert.deepEqual(searchAccounts.filter(customer => customerMatchesSearch(customer, ' tt ')), [ttAccount], 'account search ignores matching linked nodes')
 assert.deepEqual(searchAccounts.filter(customer => customerMatchesSearch(customer, ' tt ', 'assignment')), [attRouteAccount], 'linked nodes can be found by switching scope')
 assert.equal(customerMatchesSearch(ttAccount, ' ', 'assignment'), true, 'clearing the query shows all accounts')
-assert.equal(existingCustomerAuthorization(user(1, [assignment]), draft), assignment, 'disabled grants are not overwritten')
-assert.equal(existingCustomerAuthorization(user(1, [{ ...assignment, client_id: '' }]), draft)?.id, 9, 'legacy email grants match')
-for (const changed of [{ agent_id: 'other' }, { inbound_id: 2 }, { client_id: 'other' }]) {
-  assert.equal(existingCustomerAuthorization(user(1, [{ ...assignment, ...changed }]), draft), undefined)
-}
-assert.equal(existingCustomerAuthorization(user(1, [assignment]), { agent_id: 'agent-a', inbound_id: 1 }), undefined, 'whole-node and specific-client grants are distinct')
 assert.deepEqual(customerAuthorizationPayload({ ...draft, revenue_amount: 100, traffic_multiplier: 2, price_mode: 'override' }), {
-  ...draft, inbound_tag: '', enabled: true, price_mode: 'inherit',
-})
-const customers = [user(1, [assignment]), ...Array.from({ length: 6 }, (_, index) => user(index + 2))]
+  ...draft, inbound_tag: '',
+}, 'quick authorization sends only the target, never billing or override data')
+
+const entrances = ['MOE-IX-HK', 'MOE-IX-HK', 'YT-CNIX-HK'].map((inbound_tag, i) => ({
+  name: '广州入口', inbound_tag, inbound_id: 20001 + i, enabled: true,
+}))
+const customers = [
+  { ...ttAccount, status: 'other', entries: entrances },
+  { ...user(2), status: 'current' },
+  { ...user(3), status: 'disabled' },
+  { ...user(4), status: 'unresolved' },
+  ...Array.from({ length: 52 }, (_, index) => ({ ...user(index + 5), status: 'available' })),
+]
+assert.equal(authorizationLabel(customers[0]), '已通过其他入口授权（3 条）')
+assert.equal(authorizationLabel(customers[1]), '当前入口已授权')
+assert.equal(authorizationLabel(customers[2]), '已授权（停用）')
+assert.equal(authorizationLabel(customers[3]), '链路待确认')
+assert.deepEqual(selectableCustomerIDs(customers.filter(c => customerMatchesSearch(c, 'TT'))), [], 'TT cannot be selected through search')
+assert.deepEqual(selectableCustomerIDs(customers), customers.slice(4).map(c => c.id), 'only available accounts can be selected across pages')
 const posted = []
-let active = 0
-let maxActive = 0
-let completed = 0
-const result = await authorizeCustomersBatch(customers, [1, 2, 2, 3, 4, 5, 6, 7, 999], draft, async (id, payload) => {
-  posted.push(id)
-  maxActive = Math.max(maxActive, ++active)
-  await new Promise(resolve => setTimeout(resolve, 5))
-  active--
-  if (id === 3) throw new Error('权限不足')
-  return { ...payload, customer_id: id, id: id + 100 }
-}, (done, total) => { completed = done; assert.equal(total, 8) })
-assert.equal(maxActive, 3, 'requests are bounded')
-assert.equal(completed, 8)
-assert.deepEqual(result.skippedIDs, [1])
-assert.equal(result.created.length, 5)
+const progress = []
+const result = await authorizeCustomersBatch(customers, [...customers.map(c => c.id), 5, 6], async ids => {
+  posted.push(ids)
+  return ids.map(id => {
+    const row = customers.find(c => c.id === id)
+    if (id === 5) return { ...row, status: 'other', entries: entrances }
+    if (id === 6) return { ...row, error: '临时失败' }
+    if (id === 7) return { ...row, status: 'unresolved', error: '链路待确认' }
+    return { ...row, created: true, status: 'current' }
+  })
+}, (done, total) => progress.push([done, total]))
+assert.deepEqual(posted.map(batch => batch.length), [50, 2], 'topology is resolved once per bounded batch')
+assert.deepEqual(posted.flat(), selectableCustomerIDs(customers), 'dedupe selection and skip locked rows')
+assert.deepEqual(progress, [[54, 56], [56, 56]])
+assert.equal(result.created, 49)
+assert.equal(result.skipped, 5, 'a new grant discovered on submit must be skipped')
 assert.equal(result.failed.length, 2)
-assert.match(result.failed.find(item => item.customerID === 3).error, /权限不足/)
-assert.equal(posted.filter(id => id === 2).length, 1, 'duplicate selections post once')
-assert.ok(!posted.includes(1) && !posted.includes(999))
-const latest = customers.map(customer => ({ ...customer, assignments: [...customer.assignments, ...result.created.filter(item => item.customer_id === customer.id)] }))
-const retry = await authorizeCustomersBatch(latest, [2, 3], draft, async (id, payload) => ({ ...payload, customer_id: id, id: 200 }))
-assert.deepEqual(retry.skippedIDs, [2], 'retry skips writes already persisted')
-assert.equal(retry.created[0].customer_id, 3)
+assert.deepEqual(result.retryIDs, [6], 'a broken link must not be selected for retry')
+const retry = await authorizeCustomersBatch(result.customers, [1, 5, 6, 7, 8], async ids => {
+  assert.deepEqual(ids, [6])
+  return [{ ...user(6), created: true, status: 'current' }]
+})
+assert.equal(retry.created, 1)
+assert.equal(retry.skipped, 4)
+const failed = await authorizeCustomersBatch(customers, [5, 6], async () => { throw new Error('请求超时') })
+assert.deepEqual(failed.retryIDs, [5, 6])
+assert.equal(failed.failed[0].error, '请求超时')
 
 const { createAppNavigationHandlers } = await load('appNavigation', code => code.replace(/import \{ nodeElementId, outboundElementId, ruleElementId \} from '.\/appHelpersAgent';/, 'const nodeElementId = () => ""; const outboundElementId = () => ""; const ruleElementId = () => "";'))
 const changes = []
