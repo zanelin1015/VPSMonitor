@@ -386,6 +386,39 @@ export function CustomerManagementModals(props: CustomerManagementModalsProps) {
               <Text>{customerCreateForm.enabled ? '启用' : '停用'}</Text>
             </div>
           </Col>
+          {canManageAreaManagers ? (
+            <Col xs={24}>
+              <Card size="small" title="收费方式" bordered>
+                <Row gutter={[12, 12]}>
+                  <Col xs={24} md={7}>
+                    <Text type="secondary">计费模式</Text>
+                    <Select style={{ width: '100%' }} value={customerCreateForm.billing_mode} options={[{ value: 'assignment', label: '按节点收费' }, { value: 'customer_total', label: 'Customer 总额' }]} onChange={(value) => setCustomerCreateForm((current) => ({ ...current, billing_mode: value as 'assignment' | 'customer_total' }))} />
+                  </Col>
+                  <Col xs={24} md={7}>
+                    <Text type="secondary">Customer 总额</Text>
+                    <InputNumber style={{ width: '100%' }} min={0} precision={2} disabled={customerCreateForm.billing_mode !== 'customer_total'} value={customerCreateForm.billing_amount} onChange={(value) => setCustomerCreateForm((current) => ({ ...current, billing_amount: Number(value || 0) }))} />
+                  </Col>
+                  <Col xs={12} md={5}>
+                    <Text type="secondary">币种</Text>
+                    <Select style={{ width: '100%' }} disabled={customerCreateForm.billing_mode !== 'customer_total'} value={customerCreateForm.billing_currency} options={REVENUE_CURRENCIES.map((currency) => ({ value: currency, label: currency }))} onChange={(value) => setCustomerCreateForm((current) => ({ ...current, billing_currency: value as 'CNY' | 'USDT' }))} />
+                  </Col>
+                  <Col xs={12} md={5}>
+                    <Text type="secondary">周期</Text>
+                    <Select style={{ width: '100%' }} disabled={customerCreateForm.billing_mode !== 'customer_total'} value={customerCreateForm.billing_cycle} options={[{ value: 'month', label: '月' }, { value: 'quarter', label: '季' }, { value: 'semiannual', label: '半年' }, { value: 'year', label: '年' }]} onChange={(value) => setCustomerCreateForm((current) => ({ ...current, billing_cycle: value as CustomerFormState['billing_cycle'] }))} />
+                  </Col>
+                  <Col xs={12} md={12}>
+                    <Text type="secondary">起收日</Text>
+                    <Input placeholder="留空从今天开始，格式 YYYY-MM-DD" disabled={customerCreateForm.billing_mode !== 'customer_total'} value={customerCreateForm.billing_start_date} onChange={(event) => setCustomerCreateForm((current) => ({ ...current, billing_start_date: event.target.value }))} />
+                  </Col>
+                  <Col xs={12} md={12}>
+                    <Text type="secondary">到期日</Text>
+                    <Input placeholder="留空表示持续收费，格式 YYYY-MM-DD" disabled={customerCreateForm.billing_mode !== 'customer_total'} value={customerCreateForm.billing_expire_date} onChange={(event) => setCustomerCreateForm((current) => ({ ...current, billing_expire_date: event.target.value }))} />
+                  </Col>
+                </Row>
+                <div className="muted-line">按 Customer 总额收费后，该账号的节点收费会从生效日停止计入，历史账期保持原记录。</div>
+              </Card>
+            </Col>
+          ) : null}
           <Col xs={24}>
             <Text type="secondary">第三方前置代理授权</Text>
             <Select
@@ -462,6 +495,39 @@ export function CustomerManagementModals(props: CustomerManagementModalsProps) {
               <Text>{customerForm.enabled ? '启用' : '停用'}</Text>
             </div>
           </Col>
+          {canManageAreaManagers ? (
+            <Col xs={24}>
+              <Card size="small" title="收费方式" bordered>
+                <Row gutter={[12, 12]}>
+                  <Col xs={24} md={7}>
+                    <Text type="secondary">计费模式</Text>
+                    <Select style={{ width: '100%' }} value={customerForm.billing_mode} options={[{ value: 'assignment', label: '按节点收费' }, { value: 'customer_total', label: 'Customer 总额' }]} onChange={(value) => setCustomerForm((current) => ({ ...current, billing_mode: value as 'assignment' | 'customer_total' }))} />
+                  </Col>
+                  <Col xs={24} md={7}>
+                    <Text type="secondary">Customer 总额</Text>
+                    <InputNumber style={{ width: '100%' }} min={0} precision={2} disabled={customerForm.billing_mode !== 'customer_total'} value={customerForm.billing_amount} onChange={(value) => setCustomerForm((current) => ({ ...current, billing_amount: Number(value || 0) }))} />
+                  </Col>
+                  <Col xs={12} md={5}>
+                    <Text type="secondary">币种</Text>
+                    <Select style={{ width: '100%' }} disabled={customerForm.billing_mode !== 'customer_total'} value={customerForm.billing_currency} options={REVENUE_CURRENCIES.map((currency) => ({ value: currency, label: currency }))} onChange={(value) => setCustomerForm((current) => ({ ...current, billing_currency: value as 'CNY' | 'USDT' }))} />
+                  </Col>
+                  <Col xs={12} md={5}>
+                    <Text type="secondary">周期</Text>
+                    <Select style={{ width: '100%' }} disabled={customerForm.billing_mode !== 'customer_total'} value={customerForm.billing_cycle} options={[{ value: 'month', label: '月' }, { value: 'quarter', label: '季' }, { value: 'semiannual', label: '半年' }, { value: 'year', label: '年' }]} onChange={(value) => setCustomerForm((current) => ({ ...current, billing_cycle: value as CustomerFormState['billing_cycle'] }))} />
+                  </Col>
+                  <Col xs={12} md={12}>
+                    <Text type="secondary">起收日</Text>
+                    <Input placeholder="保持原起收日，格式 YYYY-MM-DD" disabled={customerForm.billing_mode !== 'customer_total'} value={customerForm.billing_start_date} onChange={(event) => setCustomerForm((current) => ({ ...current, billing_start_date: event.target.value }))} />
+                  </Col>
+                  <Col xs={12} md={12}>
+                    <Text type="secondary">到期日</Text>
+                    <Input placeholder="留空表示持续收费，格式 YYYY-MM-DD" disabled={customerForm.billing_mode !== 'customer_total'} value={customerForm.billing_expire_date} onChange={(event) => setCustomerForm((current) => ({ ...current, billing_expire_date: event.target.value }))} />
+                  </Col>
+                </Row>
+                <div className="muted-line">切换到 Customer 总额后，财务统计按账号总额计入，不再叠加节点收费。</div>
+              </Card>
+            </Col>
+          ) : null}
           <Col xs={24}>
             <Text type="secondary">第三方前置代理授权</Text>
             <Select

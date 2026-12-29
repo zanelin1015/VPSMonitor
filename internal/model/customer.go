@@ -28,12 +28,23 @@ type CustomerLoginResponse struct {
 	User CustomerUser `json:"user"`
 }
 
+// CustomerBilling dates use the Beijing finance calendar. ExpireDate is exclusive.
+type CustomerBilling struct {
+	Mode       string  `json:"mode"`
+	Amount     float64 `json:"amount,omitempty"`
+	Currency   string  `json:"currency,omitempty"`
+	Cycle      string  `json:"cycle,omitempty"`
+	StartDate  string  `json:"start_date,omitempty"`
+	ExpireDate string  `json:"expire_date,omitempty"`
+}
+
 type CustomerAccountRequest struct {
-	Username          string  `json:"username"`
-	Password          string  `json:"password,omitempty"`
-	DisplayName       string  `json:"display_name,omitempty"`
-	Enabled           *bool   `json:"enabled,omitempty"`
-	FrontProxyNodeIDs []int64 `json:"front_proxy_node_ids,omitempty"`
+	Billing           *CustomerBilling `json:"billing,omitempty"`
+	Username          string           `json:"username"`
+	Password          string           `json:"password,omitempty"`
+	DisplayName       string           `json:"display_name,omitempty"`
+	Enabled           *bool            `json:"enabled,omitempty"`
+	FrontProxyNodeIDs []int64          `json:"front_proxy_node_ids,omitempty"`
 	// Nil preserves ownership on update; zero assigns the root admin.
 	OwnerAreaManagerID *int64 `json:"owner_area_manager_id,omitempty"`
 }
@@ -79,6 +90,7 @@ type CustomerAssignmentSourceView struct {
 }
 
 type CustomerAdminView struct {
+	Billing *CustomerBilling `json:"billing,omitempty"`
 	CustomerUser
 	Assignments  []CustomerAssignment `json:"assignments"`
 	FrontProxies []FrontProxyNodeView `json:"front_proxies,omitempty"`
@@ -231,6 +243,7 @@ type CustomerLinkFrontProxy struct {
 }
 
 type CustomerOverviewResponse struct {
+	Billing               *CustomerBilling       `json:"billing,omitempty"`
 	User                  CustomerUser           `json:"user"`
 	GeneratedAt           time.Time              `json:"generated_at"`
 	ClashSubscriptionURL  string                 `json:"clash_subscription_url,omitempty"`

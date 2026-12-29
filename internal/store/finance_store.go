@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"sort"
 	"strings"
 	"time"
 
@@ -264,7 +265,92 @@ func (s *SQLiteStore) ListClientServicePeriods(start, end time.Time) ([]model.Cl
 			return nil, err
 		}
 		period.ID = id
-		periods = append(periods, period)
+		periods = append(periods, s.splitCustomerTotalPeriods(period)...)
 	}
-	return periods, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	totalPeriods, err := s.listCustomerTotalServicePeriods(start, end)
+	if err != nil {
+		return nil, err
+	}
+	periods = append(periods, totalPeriods...)
+	sort.SliceStable(periods, func(i, j int) bool {
+		if periods[i].StartTime == periods[j].StartTime {
+			return periods[i].ID < periods[j].ID
+		}
+		return periods[i].StartTime < periods[j].StartTime
+	})
+	return periods, nil
+}
+
+func (s *SQLiteStore) splitCustomerTotalPeriods(period model.ClientServicePeriod) []model.ClientServicePeriod {
+	if len(period.Charges) == 0 || period.EndTime <= period.StartTime {
+		return nil
+	}
+	terms, err := customerBillingTerms(s, time.UnixMilli(period.StartTime), time.UnixMilli(period.EndTime))
+	if err != nil || len(terms) == 0 {
+		return []model.ClientServicePeriod{period}
+	}
+	boundaries := []int64{period.StartTime, period.EndTime}
+	for _, term := range terms {
+		if term.start > period.StartTime && term.start < period.EndTime {
+			boundaries = append(boundaries, term.start)
+		}
+		if term.end > period.StartTime && term.end < period.EndTime {
+			boundaries = append(boundaries, term.end)
+		}
+	}
+	sort.Slice(boundaries, func(i, j int) bool { return boundaries[i] < boundaries[j] })
+	unique := boundaries[:0]
+	for _, boundary := range boundaries {
+		if len(unique) == 0 || unique[len(unique)-1] != boundary {
+			unique = append(unique, boundary)
+		}
+	}
+	termsForCustomer := make(map[int64][]customerTerm)
+	for _, term := range terms {
+		termsForCustomer[term.customerID] = append(termsForCustomer[term.customerID], term)
+	}
+	fragments := make([]model.ClientServicePeriod, 0, len(unique)-1)
+	originalDuration := float64(period.EndTime - period.StartTime)
+	for index := 0; index+1 < len(unique); index++ {
+		from, until := unique[index], unique[index+1]
+		charges := make([]model.ClientServiceCharge, 0, len(period.Charges))
+		ratio := float64(until-from) / originalDuration
+		for _, charge := range period.Charges {
+			activeTotal := false
+			for _, term := range termsForCustomer[charge.CustomerID] {
+				if term.start < until && (term.end == 0 || term.end > from) {
+					activeTotal = true
+					break
+				}
+			}
+			if activeTotal {
+				continue
+			}
+			charge.Amount = math.Round(charge.Amount*ratio*100) / 100
+			charges = append(charges, charge)
+		}
+		if len(charges) == 0 {
+			continue
+		}
+		fragment := period
+		fragment.ID = period.ID*1_000 + int64(index)
+		fragment.StartTime, fragment.EndTime, fragment.Charges = from, until, charges
+		fragments = append(fragments, fragment)
+	}
+	return fragments
+}
+
+func (s *SQLiteStore) listCustomerTotalServicePeriods(start, end time.Time) ([]model.ClientServicePeriod, error) {
+	terms, err := customerBillingTerms(s, start, end)
+	if err != nil {
+		return nil, err
+	}
+	periods := make([]model.ClientServicePeriod, 0)
+	for _, term := range terms {
+		periods = append(periods, customerTermPeriods(term, start, end)...)
+	}
+	return periods, nil
 }

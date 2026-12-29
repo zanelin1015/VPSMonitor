@@ -414,6 +414,7 @@ export function buildCustomerManagementTables({
       <div className="customer-admin-account-name">
         <Text strong>{record.username}</Text>
         {record.display_name && record.display_name !== record.username ? <div className="muted-line">{record.display_name}</div> : null}
+        {record.billing?.mode === 'customer_total' ? <div><Tag color="green">总额 {record.billing.currency || 'CNY'} {Number(record.billing.amount || 0).toFixed(2)} / {revenueCycleLabel(record.billing.cycle)}</Tag></div> : null}
         {canManageAreaManagers && <div className="muted-line">所属区域：{ownerName}</div>}
       </div>
     )

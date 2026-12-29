@@ -80,6 +80,7 @@ export interface FinanceClientView {
 
 export interface ClientServicePeriod {
   id: number
+  source?: 'customer_total' | string
   agent_id: string
   agent_name: string
   agent_tags?: string[]
@@ -98,6 +99,7 @@ export interface ClientServicePeriod {
     customer_id?: number
     customer_name?: string
     override?: boolean
+    source?: 'customer_total' | string
   }[]
 }
 
@@ -504,6 +506,15 @@ export interface CustomerUser {
   updated_at: string
 }
 
+export interface CustomerBilling {
+  mode: 'assignment' | 'customer_total' | string
+  amount?: number
+  currency?: 'CNY' | 'USDT' | string
+  cycle?: 'month' | 'quarter' | 'semiannual' | 'year' | string
+  start_date?: string
+  expire_date?: string
+}
+
 export interface CustomerAuthResponse {
   user: CustomerUser
 }
@@ -579,6 +590,7 @@ export type CustomerAssignmentDraft = Pick<CustomerAssignment,
 export interface CustomerAdminView extends CustomerUser {
   assignments: CustomerAssignment[]
   front_proxies?: FrontProxyNodeView[]
+  billing?: CustomerBilling
 }
 
 export interface CustomerSubscriptionURLResponse {
@@ -701,6 +713,7 @@ export interface CustomerLinkEntrance {
 }
 
 export interface CustomerOverviewResponse {
+  billing?: CustomerBilling
   user: CustomerUser
   generated_at: string
   clash_subscription_url?: string

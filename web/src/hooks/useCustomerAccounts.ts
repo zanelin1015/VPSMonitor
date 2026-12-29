@@ -11,6 +11,17 @@ type Options = Pick<ReturnType<typeof useAccountDirectory>, 'selectedCustomerID'
   onCustomerDeleted: (wasSelected: boolean) => void
 }
 
+function customerBillingPayload(form: CustomerFormState) {
+  return {
+    mode: form.billing_mode,
+    amount: Number(form.billing_amount || 0),
+    currency: form.billing_currency,
+    cycle: form.billing_cycle,
+    start_date: form.billing_start_date.trim(),
+    expire_date: form.billing_expire_date.trim(),
+  }
+}
+
 export function useCustomerAccounts({ canManageAreaManagers, message, selectedCustomerID, setSelectedCustomerID, setCustomers, setAreaManagers, loadCustomers, loadAreaManagers, onCustomerDeleted }: Options) {
   const [savingCustomer, setSavingCustomer] = useState(false)
   const [changingCustomerStatusIDs, setChangingCustomerStatusIDs] = useState<number[]>([])
@@ -30,6 +41,7 @@ export function useCustomerAccounts({ canManageAreaManagers, message, selectedCu
   }
 
   function openCustomerEditModal(record: CustomerAdminView) {
+    const billing = record.billing
     setSelectedCustomerID(record.id)
     setCustomerForm({
       username: record.username,
@@ -38,6 +50,12 @@ export function useCustomerAccounts({ canManageAreaManagers, message, selectedCu
       enabled: record.enabled,
       front_proxy_node_ids: (record.front_proxies || []).map((item) => item.id),
       owner_area_manager_id: record.owner_type === 'area_manager' ? record.owner_id || 0 : 0,
+      billing_mode: billing?.mode === 'customer_total' ? 'customer_total' : 'assignment',
+      billing_amount: Number(billing?.amount || 0),
+      billing_currency: billing?.currency === 'USDT' ? 'USDT' : 'CNY',
+      billing_cycle: (['month', 'quarter', 'semiannual', 'year'] as const).includes(billing?.cycle as 'month' | 'quarter' | 'semiannual' | 'year') ? billing?.cycle as 'month' | 'quarter' | 'semiannual' | 'year' : 'month',
+      billing_start_date: billing?.start_date || '',
+      billing_expire_date: billing?.expire_date || '',
     })
     setCustomerEditModalOpen(true)
   }
@@ -63,6 +81,7 @@ export function useCustomerAccounts({ canManageAreaManagers, message, selectedCu
           enabled: customerCreateForm.enabled,
           front_proxy_node_ids: customerCreateForm.front_proxy_node_ids,
           ...(canManageAreaManagers ? { owner_area_manager_id: customerCreateForm.owner_area_manager_id } : {}),
+          ...(canManageAreaManagers ? { billing: customerBillingPayload(customerCreateForm) } : {}),
         }),
       })
       message.success('用户已创建')
@@ -125,6 +144,7 @@ export function useCustomerAccounts({ canManageAreaManagers, message, selectedCu
         enabled: customerForm.enabled,
         front_proxy_node_ids: customerForm.front_proxy_node_ids,
         ...(canManageAreaManagers ? { owner_area_manager_id: customerForm.owner_area_manager_id } : {}),
+        ...(canManageAreaManagers ? { billing: customerBillingPayload(customerForm) } : {}),
       }
       if (selectedCustomerID) {
         await fetchJSON<CustomerAdminView>(`/api/v1/admin/customers/${selectedCustomerID}`, {

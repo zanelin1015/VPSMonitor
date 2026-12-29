@@ -16,6 +16,12 @@ export interface CustomerFormState {
   enabled: boolean
   front_proxy_node_ids: number[]
   owner_area_manager_id: number
+  billing_mode: 'assignment' | 'customer_total'
+  billing_amount: number
+  billing_currency: 'CNY' | 'USDT'
+  billing_cycle: 'month' | 'quarter' | 'semiannual' | 'year'
+  billing_start_date: string
+  billing_expire_date: string
 }
 
 export interface AssignmentFormState {
@@ -87,6 +93,12 @@ export const emptyCustomerForm: CustomerFormState = {
   enabled: true,
   front_proxy_node_ids: [],
   owner_area_manager_id: 0,
+  billing_mode: 'assignment',
+  billing_amount: 0,
+  billing_currency: 'CNY',
+  billing_cycle: 'month',
+  billing_start_date: '',
+  billing_expire_date: '',
 }
 
 export const emptyAssignmentForm: AssignmentFormState = {

@@ -75,7 +75,7 @@ export interface MonthlyFinanceRevenueDetail {
   priceCycle?: VPSRenewalConfig['cost_cycle']
   calculatedFrom?: number
   calculatedUntil?: number
-  source: 'client' | 'customer_override' | 'area_account'
+  source: 'client' | 'customer_override' | 'customer_total' | 'area_account'
   calculation: MonthlyFinanceCalculation
 }
 
@@ -218,7 +218,9 @@ export function buildMonthlyFinanceRevenueDetails(
         priceCycle: charge.price_cycle,
         calculatedFrom: from,
         calculatedUntil: until,
-        source: charge.override ? 'customer_override' : 'client',
+        source: charge.source === 'customer_total' || period.source === 'customer_total'
+          ? 'customer_total'
+          : charge.override ? 'customer_override' : 'client',
         calculation,
       }
     })

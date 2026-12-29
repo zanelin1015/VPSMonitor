@@ -283,8 +283,13 @@ func (a *App) customerOverview(user model.CustomerUser) (model.CustomerOverviewR
 	if err != nil {
 		return model.CustomerOverviewResponse{}, err
 	}
+	billing, err := a.store.CustomerBilling(user.ID)
+	if err != nil {
+		return model.CustomerOverviewResponse{}, err
+	}
 	return model.CustomerOverviewResponse{
 		User:                user,
+		Billing:             billing,
 		GeneratedAt:         now,
 		Announcements:       activeCustomerAnnouncements(frontendSettings.Announcements, time.Now().UTC()),
 		ReadAnnouncementIDs: readAnnouncementIDs,

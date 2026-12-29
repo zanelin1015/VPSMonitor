@@ -3,6 +3,7 @@ package model
 // ClientServicePeriod records a charge for a specific service interval. EndTime
 // is exclusive. Both timestamps are Unix milliseconds.
 type ClientServicePeriod struct {
+	Source     string                `json:"source,omitempty"`
 	ID         int64                 `json:"id"`
 	AgentID    string                `json:"agent_id"`
 	AgentName  string                `json:"agent_name"`
@@ -18,6 +19,7 @@ type ClientServicePeriod struct {
 }
 
 type ClientServiceCharge struct {
+	Source       string  `json:"source,omitempty"`
 	Amount       float64 `json:"amount"`
 	Currency     string  `json:"currency"`
 	PriceAmount  float64 `json:"price_amount,omitempty"`

@@ -61,6 +61,17 @@ func (s *SQLiteStore) createSchemaTables() error {
 			UNIQUE(agent_id, client_key, start_time)
 		);`,
 		`CREATE INDEX IF NOT EXISTS idx_client_service_periods_end ON client_service_periods(end_time, start_time);`,
+		// Closed terms survive customer deletion. A missing open term means node billing.
+		`CREATE TABLE IF NOT EXISTS customer_billing_periods (
+			id INTEGER PRIMARY KEY AUTOINCREMENT, customer_id INTEGER NOT NULL, customer_name TEXT NOT NULL,
+			start_time INTEGER NOT NULL, end_time INTEGER NOT NULL DEFAULT 0 CHECK(end_time = 0 OR end_time > start_time),
+			anchor_time INTEGER NOT NULL, expire_time INTEGER NOT NULL DEFAULT 0,
+			amount_cents INTEGER NOT NULL CHECK(amount_cents > 0), currency TEXT NOT NULL, cycle TEXT NOT NULL,
+			enabled INTEGER NOT NULL, covered_by_area INTEGER NOT NULL,
+			UNIQUE(customer_id, start_time)
+		);`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_open_customer_billing ON customer_billing_periods(customer_id) WHERE end_time = 0;`,
+		`CREATE INDEX IF NOT EXISTS idx_customer_billing_range ON customer_billing_periods(end_time, start_time);`,
 		`CREATE TABLE IF NOT EXISTS client_update_logs (
 		 id INTEGER PRIMARY KEY AUTOINCREMENT, action_id INTEGER NOT NULL DEFAULT 0,
 		 data_json TEXT NOT NULL, task_status TEXT NOT NULL DEFAULT '',

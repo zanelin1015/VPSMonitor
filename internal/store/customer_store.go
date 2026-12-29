@@ -68,7 +68,12 @@ func (s *SQLiteStore) listCustomers(ownerType string, ownerID int64) ([]model.Cu
 	if err != nil {
 		return nil, err
 	}
+	billings, err := s.customerBillings(customerIDs)
+	if err != nil {
+		return nil, err
+	}
 	for i := range customers {
+		customers[i].Billing = billings[customers[i].ID]
 		customers[i].Assignments = assignmentsByCustomer[customers[i].ID]
 		if customers[i].Assignments == nil {
 			customers[i].Assignments = []model.CustomerAssignment{}
@@ -197,7 +202,11 @@ func (s *SQLiteStore) GetCustomer(id int64) (model.CustomerAdminView, bool, erro
 	if err != nil {
 		return model.CustomerAdminView{}, false, err
 	}
-	return model.CustomerAdminView{CustomerUser: user, Assignments: assignments, FrontProxies: frontProxies}, true, nil
+	billing, err := s.CustomerBilling(id)
+	if err != nil {
+		return model.CustomerAdminView{}, false, err
+	}
+	return model.CustomerAdminView{CustomerUser: user, Assignments: assignments, FrontProxies: frontProxies, Billing: billing}, true, nil
 }
 
 func (s *SQLiteStore) CreateCustomerForOwner(req model.CustomerAccountRequest, ownerType string, ownerID int64) (model.CustomerAdminView, error) {
@@ -224,7 +233,16 @@ func (s *SQLiteStore) CreateCustomerForOwner(req model.CustomerAccountRequest, o
 	if err != nil {
 		return model.CustomerAdminView{}, err
 	}
-	result, err := s.db.Exec(`
+	proxyIDs, err := s.normalizeFrontProxyNodeIDs(req.FrontProxyNodeIDs, false)
+	if err != nil {
+		return model.CustomerAdminView{}, err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return model.CustomerAdminView{}, err
+	}
+	defer tx.Rollback()
+	result, err := tx.Exec(`
 		INSERT INTO customer_accounts (username, password_hash, display_name, subscription_token, owner_type, owner_id, enabled, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, username, hash, displayName, subscriptionToken, ownerType, ownerID, boolInt(enabled), now.Format(time.RFC3339Nano), now.Format(time.RFC3339Nano))
@@ -235,24 +253,23 @@ func (s *SQLiteStore) CreateCustomerForOwner(req model.CustomerAccountRequest, o
 	if err != nil {
 		return model.CustomerAdminView{}, fmt.Errorf("read customer id: %w", err)
 	}
+	if err := saveCustomerBilling(tx, id, req.Billing, now); err != nil {
+		return model.CustomerAdminView{}, err
+	}
+	if len(proxyIDs) > 0 {
+		if err := s.replaceFrontProxyGrantsTx(tx, model.FrontProxyGranteeCustomer, id, proxyIDs); err != nil {
+			return model.CustomerAdminView{}, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return model.CustomerAdminView{}, err
+	}
 	customer, found, err := s.GetCustomer(id)
 	if err != nil {
 		return model.CustomerAdminView{}, err
 	}
 	if !found {
 		return model.CustomerAdminView{}, fmt.Errorf("created customer not found")
-	}
-	if len(req.FrontProxyNodeIDs) > 0 {
-		if err := s.ReplaceFrontProxyGrants(model.FrontProxyGranteeCustomer, id, req.FrontProxyNodeIDs); err != nil {
-			return model.CustomerAdminView{}, err
-		}
-		customer, found, err = s.GetCustomer(id)
-		if err != nil {
-			return model.CustomerAdminView{}, err
-		}
-		if !found {
-			return model.CustomerAdminView{}, fmt.Errorf("created customer not found")
-		}
 	}
 	return customer, nil
 }
@@ -465,6 +482,9 @@ func (s *SQLiteStore) UpdateCustomer(id int64, req model.CustomerAccountRequest)
 	if err != nil {
 		return model.CustomerAdminView{}, fmt.Errorf("update customer: %w", err)
 	}
+	if err := saveCustomerBilling(tx, id, req.Billing, now); err != nil {
+		return model.CustomerAdminView{}, err
+	}
 	if !enabled || passwordChanged {
 		if err := revokeCustomerSessions(tx, id, ""); err != nil {
 			return model.CustomerAdminView{}, err
@@ -565,14 +585,22 @@ func (s *SQLiteStore) UpdateCustomerPassword(customerID int64, req model.Custome
 }
 
 func (s *SQLiteStore) DeleteCustomer(id int64) error {
-	result, err := s.db.Exec(`DELETE FROM customer_accounts WHERE id = ?`, id)
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	result, err := tx.Exec(`DELETE FROM customer_accounts WHERE id = ?`, id)
 	if err != nil {
 		return fmt.Errorf("delete customer: %w", err)
 	}
 	if affected, _ := result.RowsAffected(); affected == 0 {
 		return fmt.Errorf("customer not found")
 	}
-	return nil
+	if err := closeCustomerBilling(tx, id, billingDay(time.Now())); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *SQLiteStore) AuthenticateCustomer(username, password string) (model.CustomerUser, bool, error) {

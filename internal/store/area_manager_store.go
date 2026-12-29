@@ -377,6 +377,9 @@ func (s *SQLiteStore) UpdateAreaManager(id int64, req model.AreaManagerAccountRe
 	if err = tx.Commit(); err != nil {
 		return model.AreaManagerAdminView{}, fmt.Errorf("commit area manager update: %w", err)
 	}
+	if err := s.RefreshAreaManagerCustomerBilling(id); err != nil {
+		return model.AreaManagerAdminView{}, fmt.Errorf("refresh customer billing ownership: %w", err)
+	}
 	if req.FrontProxyNodeIDs != nil {
 		if err := s.ReplaceFrontProxyGrants(model.FrontProxyGranteeAreaManager, id, req.FrontProxyNodeIDs); err != nil {
 			return model.AreaManagerAdminView{}, err

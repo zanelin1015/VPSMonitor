@@ -211,6 +211,12 @@ export function CustomerManagementPage(props: {
       enabled: selectedCustomer.enabled,
       front_proxy_node_ids: (selectedCustomer.front_proxies || []).map((item) => item.id),
       owner_area_manager_id: selectedCustomer.owner_type === 'area_manager' ? selectedCustomer.owner_id || 0 : 0,
+      billing_mode: selectedCustomer.billing?.mode === 'customer_total' ? 'customer_total' : 'assignment',
+      billing_amount: Number(selectedCustomer.billing?.amount || 0),
+      billing_currency: selectedCustomer.billing?.currency === 'USDT' ? 'USDT' : 'CNY',
+      billing_cycle: (['month', 'quarter', 'semiannual', 'year'] as const).includes(selectedCustomer.billing?.cycle as 'month' | 'quarter' | 'semiannual' | 'year') ? selectedCustomer.billing?.cycle as 'month' | 'quarter' | 'semiannual' | 'year' : 'month',
+      billing_start_date: selectedCustomer.billing?.start_date || '',
+      billing_expire_date: selectedCustomer.billing?.expire_date || '',
     })
     if (skipAssignmentResetRef.current) {
       skipAssignmentResetRef.current = false
